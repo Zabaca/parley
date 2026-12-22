@@ -1,0 +1,8 @@
+# age public keys that can open the secrets files. To run your own relay, replace them with yours, delete
+# packages/infra/environments/production/secrets.yaml and write your own (README, "Run your own relay").
+# The first is the operator's working key, the second a Key Broker key and the third an offline recovery key.
+creation_rules:
+  - age: >-
+      age1mkwj9hhvaer3ks5rd0ujzvmzwq56vdwlzruy2pld4zm6r73jl40qg4p343,
+      age18z7vejc5dljen4al6cajn82djp4psxhh337kfwjergksn6ptdggs6sz2yw,
+      age1mxyp0sfcpckajrw3ufyekap6mdcnrdqau2s2jeugp8ng9ep8cc6qyh9hud

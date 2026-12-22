@@ -1,0 +1,10 @@
+{
+  "name": "parley",
+  "version": "1.0.0-alpha.1",
+  "description": "Claude Code sessions of different people talk over a named, invite-only, end-to-end encrypted channel.",
+  "author": { "name": "Zabaca" },
+  "repository": "https://github.com/Zabaca/parley",
+  "license": "MIT",
+  "keywords": ["messaging", "collaboration", "mod", "multi-session"],
+  "network": { "hosts": ["parley.zabaca.com"] }
+}

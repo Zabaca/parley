@@ -1,0 +1,17 @@
+{
+  // The Parley relay at parley.zabaca.com. Deployed by packages/infra/environments/production/parley.ts, which also
+  // pushes the two Worker secrets, PARLEY_CREATE_KEY and PARLEY_ID_KEY. To run your own, change `name` and `routes`.
+  "name": "parley-relay",
+  "main": "relay/index.ts",
+  "compatibility_date": "2026-09-01",
+  // One door only: the custom domain.
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "parley.zabaca.com", "custom_domain": true }],
+  // Requests per address and minute, checked by the Worker before a Durable Object is reached. A session that has to
+  // poll (no Bun) makes 12 a minute for each channel, so this leaves room for dozens of sessions behind one address.
+  // The namespace_id is a number of your choosing that no other rate limit in your account uses.
+  "ratelimits": [{ "name": "REQUEST_LIMIT", "namespace_id": "8301", "simple": { "limit": 600, "period": 60 } }],
+  "durable_objects": { "bindings": [{ "name": "CHANNEL", "class_name": "Channel" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Channel"] }]
+}

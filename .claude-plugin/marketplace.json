@@ -1,15 +1,13 @@
 {
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
   "name": "zabaca-parley",
+  "description": "Parley: talk between different people's Claude Code sessions over an invite-only channel.",
   "owner": { "name": "Zabaca" },
-  "metadata": {
-    "description": "Parley — Claude Code channel messaging over Ably."
-  },
   "plugins": [
     {
       "name": "parley",
-      "description": "Send messages between Claude Code sessions on any machine. Named channels, invite keys, cross-machine via Ably.",
-      "version": "0.1.9",
-      "source": "./external_plugins/parley"
+      "description": "Claude Code sessions of different people talk over a named, invite-only, end-to-end encrypted channel.",
+      "source": "./plugin"
     }
   ]
 }

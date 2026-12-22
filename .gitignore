@@ -1,6 +1,16 @@
-node_modules/
+node_modules
+dist
+.wrangler
 .env
-.env.local
-.idea/
+.env.*
+.dev.vars
+*.dec.yaml
 *.log
 .DS_Store
+
+# Written by Claude Code into a mod it loads from a folder.
+plugin/.claude-plugin/types/
+
+# Agent worktrees.
+.claude/worktrees/
+.claude/settings.local.json
