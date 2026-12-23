@@ -1,6 +1,6 @@
 // The panel's chat: what it shows of a channel, the box the person writes in, and what of it reaches Claude.
 import { describe, expect, test } from 'claude-code/testing'
-import { showsEnd } from '../hooks/core'
+import { DEFAULT_RELAY, encodeCode, newSeed, showsEnd } from '../hooks/core'
 import {
   ALICE,
   band,
@@ -15,6 +15,7 @@ import {
   panel,
   parley,
   press,
+  SECRET,
   settingsPanel,
   settle,
   shown,
@@ -921,6 +922,131 @@ describe('settings', () => {
     await parley($, w, '')
     expect(await boxOf(ui)).toBeDefined()
     expect(shown(await ui.drawn())).not.toContain(CODE)
+  })
+})
+
+describe('the invite code of a channel nobody else is in yet', () => {
+  const HOW = 'Invite code, for /parley join <their-name>:'
+  const ALLOWS = 'Anyone holding it can join, and send requests straight to everyone’s Claude.'
+  const times = (text: string, what: string) => text.split(what).length - 1
+  const key = { '/data/create-key': 'the-create-key' }
+
+  /** A channel the person has just made, and the panel that came up. */
+  async function made($: any, on: any) {
+    const w = world(on, { empty: true, files: key })
+    w.roster.delete(ALICE)
+    await open($, w)
+    await parley($, w, 'create ops me')
+    return { w, ui: await panel($), code: w.copied[0]! }
+  }
+
+  test('heads the chat the panel opens on after create, with Copy, the box under it', async ($, on) => {
+    const { ui, code } = await made($, on)
+    const text = await drawn(ui)
+    expect(text).toContain(`[Settings]\n${HOW}\n[Copy]\n${code}\n${ALLOWS}\n<Message #ops>`)
+    expect(await boxOf(ui)).toBeDefined()
+    expect(text).not.toContain('[Back]')
+    expect(text).not.toContain('[New code]')
+    expect(times(text, ALLOWS)).toBe(1)
+  })
+
+  test('is copied by its button, and what it allows is still said once', async ($, on) => {
+    const { w, ui, code } = await made($, on)
+    await press(w, ui, `copy:${CHANNEL}`)
+    expect(w.copied).toEqual([code, code])
+    let text = await drawn(ui)
+    expect(text).toContain('The code for #ops is on your clipboard.')
+    expect(times(text, ALLOWS)).toBe(1)
+
+    await press(w, await band($), 'strip-copy')
+    expect(times(await drawn(ui), ALLOWS)).toBe(1)
+
+    await press(w, ui, 'to:settings')
+    await press(w, ui, `copy:${CHANNEL}`)
+    text = await drawn(ui)
+    expect(text).toContain('The code for #ops is on your clipboard.')
+    expect(times(text, ALLOWS)).toBe(1)
+  })
+
+  test('is still said what it allows where a text holding a code is kept in the box', async ($, on) => {
+    const { w, ui, code } = await made($, on)
+    await write(w, ui, code)
+    const text = await drawn(ui)
+    expect(text).toContain('Not sent: that holds an invite code. Give it to them privately.')
+    expect(times(text, ALLOWS)).toBe(1)
+  })
+
+  test('goes from the chat once somebody joins, with no press, and stays in Settings', async ($, on) => {
+    const { w, ui, code } = await made($, on)
+    expect(await drawn(ui)).toContain(code)
+    w.roster.set(BOB, 'bob')
+    await check(w)
+    await check(w)
+    const text = await drawn(ui)
+    // The stand-in relay seals its cards under another key than a made channel’s, so bob has no name here.
+    expect(text).toContain('[bob0] joined')
+    expect(text).not.toContain(code)
+    expect(text).not.toContain(HOW)
+    expect(text).not.toContain('[Copy]')
+    await press(w, ui, 'to:settings')
+    expect(await drawn(ui)).toContain(`${HOW}\n${code}\n${ALLOWS}\n[Copy]\n[New code]`)
+  })
+
+  test('goes too where the helper is what says who joined', async ($, on) => {
+    const w = world(on, { bun: true, channel: { roster: [ME] } })
+    w.roster.delete(ALICE)
+    await open($, w)
+    await w.helper({ ev: 'ready' })
+    const ui = await chat($, w)
+    expect(await drawn(ui)).toContain(CODE)
+    w.roster.set(BOB, 'bob')
+    await w.helper({ ev: 'members', ch: CHANNEL, members: [ME, BOB], change: 'joined', member: BOB })
+    expect(await drawn(ui)).not.toContain(CODE)
+  })
+
+  test('is never in the chat of one who did not make the channel', async ($, on) => {
+    // A code in the file all the same: who made the channel is what decides.
+    const w = world(on, { channel: { creator: false, roster: [ME] } })
+    w.roster.delete(ALICE)
+    await open($, w)
+    const text = await drawn(await chat($, w))
+    expect(text).not.toContain(CODE)
+    expect(text).not.toContain('[Copy]')
+  })
+
+  test('is what the strip’s Chat lands on after a look at Settings', async ($, on) => {
+    const { w, ui, code } = await made($, on)
+    await press(w, ui, 'to:settings')
+    const bar = await band($)
+    await press(w, bar, 'strip-chat')
+    await press(w, bar, 'strip-chat')
+    expect(await boxOf(ui)).toBeDefined()
+    expect(await drawn(ui)).toContain(code)
+    expect(await drawn(ui)).not.toContain('[Back]')
+  })
+
+  test('a channel joined while the panel is on Settings shows its chat, not its settings', async ($, on) => {
+    const seed = newSeed()
+    const w = world(on, { ...members, creator: ALICE })
+    await open($, w)
+    const ui = await chat($, w)
+    await press(w, ui, 'to:settings')
+    await w.useSeed(seed)
+    await parley($, w, 'join bo')
+    const pane = await $.ui.mount({
+      plugin: 'parley',
+      surface: 'terminal',
+      component: 'Pane',
+      requestId: 'parley-ask',
+      props: { title: 'Parley', isFocused: true, bodyColumns: 60, placement: 'inline', scroll: { offset: 0, bodyRows: 10 }, view: {} },
+    } as any)
+    await pane.input({ key: 'parley-value', text: encodeCode({ relay: DEFAULT_RELAY, channelId: OTHER, secret: SECRET, seed }) })
+    await settle(w.clock)
+    const text = await drawn(ui)
+    expect(text.split('\n')[0]).toBe('#ops-2')
+    expect(await boxOf(ui)).toBeDefined()
+    expect(text).not.toContain('[Back]')
+    expect(text).not.toContain('parley2.')
   })
 })
 

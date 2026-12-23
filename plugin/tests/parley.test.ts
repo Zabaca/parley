@@ -751,6 +751,8 @@ describe('commands', () => {
 describe('making a channel', () => {
   test('shows the code in the panel and copies it, and puts it in no answer and no row', async ($, on) => {
     const w = world(on, { empty: true, files: { '/data/create-key': 'the-create-key' } })
+    // Nobody else is in a channel just made.
+    w.roster.delete(ALICE)
     await open($, w)
     const answer = await parley($, w, 'create ops me')
     const code = w.copied[0]!
@@ -759,8 +761,7 @@ describe('making a channel', () => {
     expect(answer + w.screen()).not.toContain('parley2.')
     expect(w.panes.at(-1).id).toBe('parley-panel')
     const text = await drawn(await panel($))
-    expect(text).toContain(`Invite code, for /parley join <their-name>:\n${code}\nAnyone holding it can join`)
-    expect(text).toContain('[Copy]\n[New code]')
+    expect(text).toContain(`Invite code, for /parley join <their-name>:\n[Copy]\n${code}\nAnyone holding it can join`)
 
     const made = w.requests.find(r => r.path === '')!
     expect(made.body.v).toBe(2)
@@ -778,7 +779,7 @@ describe('making a channel', () => {
     const w = world(on, { empty: true, noPane: true, noClipboard: true, files: { '/data/create-key': 'the-create-key' } })
     await open($, w)
     expect(await parley($, w, 'create ops me')).toBe(
-      'Created #ops. The clipboard did not take its invite code, and there is no room for the panel here: widen the window, then type /parley and press Settings to see it.',
+      'Created #ops. The clipboard did not take its invite code, and there is no room for the panel here: widen the window, then type /parley to see it.',
     )
   })
 
@@ -786,7 +787,7 @@ describe('making a channel', () => {
     const w = world(on, { empty: true, noPane: true, files: { '/data/create-key': 'the-create-key' } })
     await open($, w)
     const answer = await parley($, w, 'create ops me')
-    expect(answer).toBe('Created #ops. Its invite code is on your clipboard and under Settings in /parley.')
+    expect(answer).toBe('Created #ops. Its invite code is on your clipboard and in the chat that /parley opens.')
     expect(answer + w.screen()).not.toContain('parley2.')
   })
 

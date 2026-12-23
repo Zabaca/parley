@@ -195,16 +195,47 @@ const unsaid = (said: string): string =>
 const keys = (els: PanelEls, focused: boolean, does: string): RenderElement =>
   els.Text({ dimColor: true, children: [focused ? does : 'For the keys, type /parley.'] })
 
-/** What the last button did, under the channel it is about. */
-const saidUnder = (id: string): string => (!run.saidFor || run.saidFor === id ? run.said : '')
+/**
+ * What the last button did, under the channel it is about. `warned`: the view already says what the invite code
+ * allows, so what a button said does not say it again.
+ */
+const saidUnder = (id: string, warned: boolean): string => {
+  const said = !run.saidFor || run.saidFor === id ? run.said : ''
+  return warned ? said.replace(` ${CODE_WARNING}`, '') : said
+}
+
+const CODE_FOR = 'Invite code, for /parley join <their-name>:'
+
+function copyButton($: Api, els: PanelEls, id: string): RenderElement {
+  return button(els, `copy:${id}`, 'Copy', surface => withChannel($, id, c => copyCode($, c, surface)))
+}
+
+/**
+ * The head of the chat for its creator while nobody else is in the channel: the code to give out. Four rows in 80
+ * columns, which is what a panel above the prompt has for the chat in 24 lines: following the newest would take a
+ * taller one's code out of sight.
+ */
+function invite($: Api, els: PanelEls, channel: ChannelFile): RenderElement | null {
+  const code = codeOf(channel)
+  if (!channel.creator || channel.gone || !isCurrent(channel) || !code || others(channel).length) return null
+  const { Box, Text } = els
+  return Box({
+    flexDirection: 'column',
+    children: [
+      row(els, [Text({ children: [CODE_FOR] }), copyButton($, els, channel.id)]),
+      Text({ children: [code] }),
+      Text({ dimColor: true, children: [CODE_WARNING] }),
+    ],
+  })
+}
 
 /** The box, with the brake beside it: they stay put under the chat. */
-function foot($: Api, els: PanelEls, channel: ChannelFile, seat: Seat): RenderElement[] {
+function foot($: Api, els: PanelEls, channel: ChannelFile, seat: Seat, warned: boolean): RenderElement[] {
   const { Box, Text, Input } = els
   const id = channel.id
   const usable = !channel.gone && isCurrent(channel)
   const out: RenderElement[] = []
-  const said = saidUnder(id)
+  const said = saidUnder(id, warned)
   if (said) out.push(Text({ children: [said] }))
   if (!usable) out.push(Text({ children: [`#${channel.name}: ${where(channel)}. Leave is in Settings.`] }))
   else {
@@ -281,12 +312,17 @@ async function chat(
     names.set(member, known)
     return known
   }
+  const head = invite($, els, channel)
+  const history = run.history.get(id) ?? []
+  const kept = Text({
+    dimColor: true,
+    children: [run.trimmed.has(id) ? 'Older messages are not kept.' : 'Messages from before this session are not kept.'],
+  })
   const lines: RenderElement[] = [
-    Text({
-      dimColor: true,
-      children: [run.trimmed.has(id) ? 'Older messages are not kept.' : 'Messages from before this session are not kept.'],
-    }),
-    ...(run.history.get(id) ?? []).map(line => entry($, els, channel, named, line, width, fold)),
+    ...(head ? [head] : []),
+    // Under the code, an empty chat has no row to spare for what is not in it.
+    ...(head && !history.length ? [] : [kept]),
+    ...history.map(line => entry($, els, channel, named, line, width, fold)),
   ]
   for (const draft of run.drafts.filter(d => d.ch === id))
     lines.push(Box({ flexDirection: 'column', children: await draftItem($, els, draft, width, () => fold) }))
@@ -295,7 +331,7 @@ async function chat(
   return Box({
     flexDirection: 'column-reverse',
     children: [
-      Box({ flexDirection: 'column', children: foot($, els, channel, seat) }),
+      Box({ flexDirection: 'column', children: foot($, els, channel, seat, !!head) }),
       Box({ flexDirection: 'column', overflowY: 'scroll', children: lines }),
       header($, els, channel, channels, seat.columns),
       // Drawn at the top, and last in the ring's order: its coming and going moves the ring off nothing else.
@@ -343,12 +379,12 @@ function settingsOf($: Api, els: PanelEls, channel: ChannelFile): RenderElement[
   if (!run.live.has(id)) inIt.push(button(els, `use:${id}`, 'Receive it here', () => withChannel($, id, c => use($, c))))
   if (channel.creator)
     inIt.push(
-      line('Invite code, for /parley join <their-name>:'),
+      line(CODE_FOR),
       line(codeOf(channel) ?? 'none kept on this computer: press New code'),
       line(CODE_WARNING, true),
       // What does no harm comes first; New code, which ends the old one, after it.
       row(els, [
-        button(els, `copy:${id}`, 'Copy', surface => withChannel($, id, c => copyCode($, c, surface))),
+        copyButton($, els, id),
         button(els, `newcode:${id}`, 'New code', surface => withChannel($, id, c => newCode($, c, surface))),
       ]),
     )
@@ -393,6 +429,7 @@ async function settings(
 ): Promise<RenderElement> {
   const { Box, Text } = els
   const check = await replyCheckOn($, run.dir)
+  const said = saidUnder(channel.id, channel.creator && !channel.gone && isCurrent(channel))
   // Above the prompt a last line would be below what a dozen rows show.
   const hint = keys(els, seat.focused, 'Tab moves · Enter presses · Esc closes.')
   return Box({
@@ -412,7 +449,7 @@ async function settings(
         flexDirection: 'column',
         overflowY: 'scroll',
         children: [
-          ...(saidUnder(channel.id) ? [Text({ children: [saidUnder(channel.id)] })] : []),
+          ...(said ? [Text({ children: [said] })] : []),
           ...settingsOf($, els, channel),
           Box({
             flexDirection: 'column',
