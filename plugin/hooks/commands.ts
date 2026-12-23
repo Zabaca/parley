@@ -398,10 +398,11 @@ async function freeName($: Api, wanted: string): Promise<string> {
 
 async function adopt($: Api, channel: ChannelFile): Promise<void> {
   run.leaving.delete(channel.id)
-  run.chat = channel.id
-  // A panel already up, also on Settings, shows the new channel’s chat.
-  run.view = 'chat'
   await writeJson($, channelPath(run.dir, channel.id), channel)
+  // A panel already up, also on Settings, shows the new channel’s chat. Only once its file is there: a panel drawn
+  // before that finds no such channel, and would go back to another one’s chat and stay on it.
+  run.chat = channel.id
+  run.view = 'chat'
   await claimLease($, run.dir, channel.id, run.holder, true)
   await ensureTool($)
   // From a timer: this runs inside a command, where nothing may be handed to Claude.

@@ -15,6 +15,7 @@ import {
   panel,
   parley,
   press,
+  CHANNEL_PATH,
   SECRET,
   settingsPanel,
   settle,
@@ -948,6 +949,28 @@ describe('the invite code of a channel nobody else is in yet', () => {
     expect(text).not.toContain('[Back]')
     expect(text).not.toContain('[New code]')
     expect(times(text, ALLOWS)).toBe(1)
+  })
+
+  test('is what the panel shows even where it was drawn while the channel’s file was being written', async ($, on) => {
+    const w = world(on, { files: key })
+    second(w)
+    w.files.delete(CHANNEL_PATH)
+    w.roster.delete(ALICE)
+    await open($, w)
+    const before = await chat($, w)
+    expect((await drawn(before)).split('\n')[0]).toBe('#dev')
+    await before.unmount()
+    let ui: any
+    let drew = ''
+    w.disk.meanwhile = async () => {
+      ui = await panel($)
+      drew = await drawn(ui)
+    }
+    await parley($, w, 'create ops me')
+    expect(drew.split('\n')[0]).toBe('#dev')
+    const text = await drawn(ui)
+    expect(text).toContain(HOW)
+    expect(text).toContain('<Message #ops>')
   })
 
   test('is copied by its button, and what it allows is still said once', async ($, on) => {

@@ -47,8 +47,8 @@ the pane takes it as it is.
 
 A channel has one code, which works for any number of people up to the member limit, until its creator presses
 **New code**. Only the creator can see it, copy it or change it. Removing a member changes it too, so they cannot
-walk back in with the old one. While nobody else is in the channel, the code heads the creator's chat, with **Copy**;
-once somebody is, it is in **Settings**.
+walk back in with the old one. While nobody else is in the channel, the code also heads the creator's chat, with
+**Copy**. It is always in **Settings**.
 
 Someone who has the code can join more than once, under any name. After removing a member, make sure none of their
 other entries are left.
@@ -109,7 +109,7 @@ A message is shown as `@bob` where bob typed it and as `@bob’s Claude` where t
 their session says, sealed with the message: it is not proof, and Claude reads either as another person's request.
 
 **The chat is kept in memory only**, at most 200 lines a channel. After a restart or a reload of the plugin it starts
-empty, and says so. Message text is never written to disk by Parley.
+empty, and says so (not while the invite code heads it). Message text is never written to disk by Parley.
 
 **Settings** holds the invite code, for its creator, with **Copy** and **New code**; who is in the channel, connected
 or away, with **Remove** beside each for the creator; **Leave**; and the reply check. **Receive it here** shows,
