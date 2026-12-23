@@ -2,16 +2,19 @@
 // handed to Claude.
 import type { CoreEngineInterface as Api } from 'claude-code'
 import {
+  callAad,
   CARD_AAD,
   channelName,
   copiedSaid,
   DEFAULT_RELAY,
   frame,
+  holdsCallLink,
   holdsCode,
   standingRules,
   isCount,
   isMemberId,
   isMessageId,
+  isRoomId,
   label,
   LOOP_LIMIT,
   MAX_TEXT,
@@ -19,6 +22,7 @@ import {
   outgoingText,
   personName,
   randomId,
+  readCall,
   relayUrl,
   seal,
   TICK_MS,
@@ -40,9 +44,9 @@ import {
   updateChannel,
   type ChannelFile,
 } from './files'
-import { note, record, untold } from './history'
+import { note, noteCall, record, untold } from './history'
 import { api, explain, isGone } from './relay'
-import { PANEL, run, type Author, type Card, type Draft, type Incoming, type SendAnswer } from './state'
+import { PANEL, run, type Author, type Card, type Draft, type Incoming, type OpenCall, type SendAnswer } from './state'
 
 /** The interrupted-turn refusals: the message stays and is submitted again after the person's next input. */
 const WAIT_FOR_INPUT = /the session was stopped and nobody has sent input since|was removed from the queue before it ran/
@@ -154,6 +158,7 @@ export async function disconnect($: Api, id: string, mark: 'moved' | 'dropped' =
   run.guarded.delete(id)
   run.seenPaused.delete(id)
   run.acks.delete(id)
+  run.calls.delete(id)
   if (run.helper.mode === 'socket') await helperSend($, { op: 'disconnect', ch: id })
   await releaseLease($, run.dir, id, run.holder)
   showStatus($)
@@ -258,6 +263,7 @@ async function onHelper($: Api, line: string): Promise<void> {
   // Not awaited: a send's answer must not wait behind a message that is being read.
   if (event.ev === 'message') void receive($, event.ch, event)
   if (event.ev === 'members') void presence($, event.ch, event.members, event.change, event.member, event.online)
+  if (event.ev === 'calls') void heardCalls($, event.ch, event.calls)
   if (event.ev === 'sent') run.sending.get(event.id)?.({ recipients: event.recipients, error: event.error })
   if (event.ev === 'gone') await gone($, event.ch)
 }
@@ -294,6 +300,7 @@ async function poll($: Api, id: string): Promise<void> {
       showStatus($)
     }
     await presence($, id, reply.data.members, undefined, undefined, reply.data.online)
+    if (reply.data.calls !== undefined) await heardCalls($, id, reply.data.calls)
     for (const message of reply.data.messages as Wire[]) {
       // One that could not be taken stays ahead of the cursor, and so do those after it: the order holds.
       if ((await receive($, id, message)) === false) return
@@ -381,9 +388,48 @@ async function accept($: Api, id: string, message: Wire): Promise<false | void> 
   run.queue.push(item)
   // The row Claude's prompt makes shows the whole of it.
   void unlessWatching($, id, () => $.ui.toast(`Parley: a message from ${item.shown} on #${item.channel}`))
-  void notifyAway($, item)
+  void notifyAway($, messageFrom(item))
   $.ui.invalidate('ui.render')
   pumpSoon($)
+}
+
+// ---- calls ----
+
+/**
+ * The relay's list of the calls open on a channel. A call is no message: nothing of it is queued for Claude, submitted
+ * to it, or counted by the runaway guard, and a paused channel still says that there is one.
+ */
+export function heardCalls($: Api, id: string, listed: unknown): Promise<unknown> {
+  return inTurn(() => noteCalls($, id, listed))
+}
+
+async function noteCalls($: Api, id: string, listed: unknown): Promise<void> {
+  if (!run.live.has(id) || !Array.isArray(listed)) return
+  const read = await readChannel($, run.dir, id)
+  const channel = read === 'unreadable' ? run.lastRead.get(channelPath(run.dir, id)) : read
+  if (!channel || channel === 'gone') return
+  const open: OpenCall[] = []
+  for (const one of listed.slice(0, 10)) {
+    const { room, from, at, body } = (one ?? {}) as { room?: unknown; from?: unknown; at?: unknown; body?: unknown }
+    if (!isRoomId(room) || !isMemberId(from) || typeof body !== 'string' || run.putOut.has(`${id}:${from}`)) continue
+    // One that does not open under this channel's key, for this sender, is not a member's.
+    const way = readCall(unseal(channel.key, callAad(id, from), body))
+    if (way) open.push({ room, from, at: isCount(at) && at > 0 ? at : await $.clock.now(), ...way })
+  }
+  const before = run.calls.get(id) ?? []
+  run.calls.set(id, open)
+  for (const call of open) {
+    if (!noteCall(id, call.at, call.from, call.room) || call.from === channel.memberId) continue
+    const name = await nameOf($, channel, call.from)
+    const latest = (await readJson<ChannelFile>($, channelPath(run.dir, id))) ?? channel
+    const who = shownAs({ ...latest, names: { [call.from]: name, ...latest.names } }, call.from)
+    run.unread.set(id, (run.unread.get(id) ?? 0) + 1)
+    await unlessWatching($, id, () =>
+      card($, { title: `${who} started a call on #${channel.name}`, lines: ['Open the chat with /parley to join.'] }),
+    )
+    void notifyAway($, `${who} started a call on #${channel.name}`)
+  }
+  if (before.map(c => c.room).join() !== open.map(c => c.room).join()) $.ui.invalidate('ui.render')
 }
 
 /** Whether the person has this channel's chat in front of them. */
@@ -402,17 +448,19 @@ const NOTIFY_MS = 30_000
 
 /**
  * A system notification, only while the terminal says its window is not the one in use (focus.ts). It names who and
- * where, and never carries the text.
+ * where, and never carries the text of a message or the way into a call.
  */
-async function notifyAway($: Api, item: Incoming): Promise<void> {
+async function notifyAway($: Api, what: string): Promise<void> {
   if (!run.away) return
   const now = await $.clock.now()
   if (now - run.notifiedAt < NOTIFY_MS) return
   run.notifiedAt = now
   try {
-    await $.ui.notify(`A message from ${item.shown} on #${item.channel}`, { title: 'Parley', key: 'parley-message' })
+    await $.ui.notify(what, { title: 'Parley', key: 'parley-message' })
   } catch {}
 }
+
+const messageFrom = (item: Incoming): string => `A message from ${item.shown} on #${item.channel}`
 
 /** The members with the names they joined under, each pinned the first time it is seen. */
 export async function members(
@@ -486,7 +534,10 @@ async function notePresence($: Api, id: string, listed: unknown, change: unknown
   // A list without this member is not one of this channel's members.
   if (!channel || !now.includes(channel.memberId)) return
   // One listed is here, whatever an older list left out.
-  for (const m of now) run.removed.delete(`${id}:${m}`)
+  for (const m of now) {
+    run.removed.delete(`${id}:${m}`)
+    run.putOut.delete(`${id}:${m}`)
+  }
   const before = channel.roster
   if (before && before.length === now.length && now.every(m => before.includes(m))) return
   // With no list kept yet there is nothing to compare with, so nobody is announced.
@@ -503,15 +554,16 @@ async function notePresence($: Api, id: string, listed: unknown, change: unknown
   // The first to join takes the code off the head of the creator’s chat, and what Copy answered there with it.
   const wasAlone = before?.every(m => m === channel.memberId)
   if (wasAlone && joined.length && run.said.startsWith(copiedSaid(channel.name))) run.said = ''
-  const dropped = new Set(left.filter(m => dropMember($, id, m)))
+  // The relay says which it was only to those connected at the time.
+  const how = (m: string) => (m !== member || (change !== 'removed' && change !== 'left') ? 'gone' : change)
+  // Where it did not say, the relay's list of calls is the word: it ends them all when someone is removed.
+  const dropped = new Set(left.filter(m => dropMember($, id, m, how(m) === 'removed')))
   const after = { ...channel, names }
   const shown = (m: string) => shownAs(after, m)
 
   const stop = channel.creator
     ? 'Remove them in /parley. Pause stops the whole channel.'
     : 'Pause the channel above the prompt or in /parley to stop what they send.'
-  // The relay says which it was only to those connected at the time.
-  const how = (m: string) => (m !== member || (change !== 'removed' && change !== 'left') ? 'gone' : change)
   const at = await $.clock.now()
   for (const m of joined) note(id, at, 'joined', m)
   for (const m of left)
@@ -590,7 +642,7 @@ function hold($: Api, item: Incoming, unread = false): void {
   if (unread) write()
   else void unlessWatching($, item.ch, write)
   void unlessWatching($, item.ch, () => $.ui.toast(`Parley: a message from ${item.shown} on #${item.channel} waits: ${why}`))
-  void notifyAway($, item)
+  void notifyAway($, messageFrom(item))
   showStatus($)
 }
 
@@ -624,7 +676,7 @@ function takeBack($: Api, id: string): void {
 }
 
 /** Nothing of a member who has gone reaches Claude from here on: what waited is dropped. True if anything was. */
-export function dropMember($: Api, id: string, member: string): boolean {
+export function dropMember($: Api, id: string, member: string, putOut: boolean): boolean {
   run.removed.add(`${id}:${member}`)
   const theirs = (m: Incoming) => m.ch === id && m.from === member && m !== run.inFlight
   const queued = run.queue.filter(theirs).length
@@ -633,6 +685,11 @@ export function dropMember($: Api, id: string, member: string): boolean {
   run.queue = run.queue.filter(m => !theirs(m))
   run.held = run.held.filter(m => !theirs(m))
   run.delivered = Math.max(0, run.delivered - queued)
+  // A call of one removed is no way for this person to join.
+  if (putOut) {
+    run.putOut.add(`${id}:${member}`)
+    run.calls.set(id, (run.calls.get(id) ?? []).filter(c => c.from !== member))
+  }
   showStatus($)
   return before > run.queue.length + run.held.length
 }
@@ -813,7 +870,8 @@ async function settle($: Api, item: Incoming, refused: string | undefined): Prom
     // Set before anything is awaited: nothing else is tried until the person is back.
     run.interrupted = true
     // It did not go, so what the person has done since it was handed over applies to it.
-    if (run.removed.has(`${item.ch}:${item.from}`)) dropMember($, item.ch, item.from)
+    if (run.removed.has(`${item.ch}:${item.from}`))
+      dropMember($, item.ch, item.from, run.putOut.has(`${item.ch}:${item.from}`))
     else {
       const channel = await readJson<ChannelFile>($, channelPath(run.dir, item.ch))
       if (channel?.paused || run.paused.has(item.ch)) takeBack($, item.ch)
@@ -884,6 +942,8 @@ async function flushAcks($: Api): Promise<void> {
 export async function outgoing($: Api, channel: ChannelFile, text: string): Promise<string> {
   if (holdsCode(text))
     return 'Nothing was sent: that holds a Parley invite code. Anyone holding it can join the channel, so it does not go through one. Your user can give it to someone privately.'
+  if (holdsCallLink(text))
+    return 'Nothing was sent: that holds the link to a Parley call. Anyone holding it can join the call, so it does not go through a channel. The members of the channel are told of a call by Parley itself.'
   const check = await replyCheckOn($, run.dir)
   const shown = check ? outgoingText(text) : text
   if (!shown.trim()) return 'Nothing was sent: the message is empty.'

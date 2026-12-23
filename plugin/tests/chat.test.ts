@@ -250,12 +250,12 @@ describe('the chat', () => {
   })
 
   test('keeps its header to one row, counting members where their names do not fit', async ($, on) => {
-    const w = world(on, { aliceName: 'alexandria-of-the-long-name' })
+    const w = world(on, { aliceName: 'alexandria-the-long' })
     w.roster.set(BOB, 'bartholomew-the-second-of-that')
     await open($, w)
     await check(w)
-    const header = (await drawn(await chat($, w))).split('\n').slice(0, 3)
-    expect(header).toEqual(['#ops', '· @alexandria-of-the-long-n, +1 more', '[Settings]'])
+    const header = (await drawn(await chat($, w))).split('\n').slice(0, 4)
+    expect(header).toEqual(['#ops', '· @alexandria-the-long, +1 more', '[Call]', '[Settings]'])
   })
 })
 

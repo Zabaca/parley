@@ -23,30 +23,40 @@ const base64url = (raw: Uint8Array): string =>
     .replaceAll('/', '_')
     .replaceAll('=', '')
 
-async function mark(secret: string, random: Uint8Array<ArrayBuffer>): Promise<Uint8Array> {
+/** What an id is for. A channel's mark is over its random bytes alone; a call's is over the word too. */
+type Kind = '' | 'call'
+
+async function mark(secret: string, random: Uint8Array, kind: Kind): Promise<Uint8Array> {
   const algorithm = { name: 'HMAC', hash: 'SHA-256' }
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), algorithm, false, ['sign'])
-  return new Uint8Array(await crypto.subtle.sign('HMAC', key, random)).subarray(0, MARK)
+  const marked = new Uint8Array([...new TextEncoder().encode(kind), ...random])
+  return new Uint8Array(await crypto.subtle.sign('HMAC', key, marked)).subarray(0, MARK)
 }
 
-/**
- * A channel id is 10 random bytes and a 6-byte HMAC of them, 22 characters: the Worker can tell an id it made from
- * a made-up one without asking any Durable Object.
- */
-export async function newChannelId(secret: string): Promise<string> {
+async function newId(secret: string, kind: Kind): Promise<string> {
   const random = crypto.getRandomValues(new Uint8Array(RANDOM))
-  return base64url(new Uint8Array([...random, ...(await mark(secret, random))]))
+  return base64url(new Uint8Array([...random, ...(await mark(secret, random, kind))]))
 }
 
-export async function isChannelId(secret: string, id: string): Promise<boolean> {
+async function isId(secret: string, id: string, kind: Kind): Promise<boolean> {
   if (!/^[A-Za-z0-9_-]{22}$/.test(id)) return false
   const raw = Uint8Array.from(atob(id.replaceAll('-', '+').replaceAll('_', '/') + '=='), c => c.charCodeAt(0))
   // The last character has four bits to spare. Another spelling would name another Durable Object.
   if (base64url(raw) !== id) return false
-  const expected = await mark(secret, raw.subarray(0, RANDOM))
+  const expected = await mark(secret, raw.subarray(0, RANDOM), kind)
   // Every byte is compared, so that the time taken says nothing about how many were right.
   return expected.reduce((differences, byte, i) => differences | (byte ^ raw[RANDOM + i]!), 0) === 0
 }
+
+/**
+ * A channel id is 10 random bytes and a 6-byte HMAC of them, 22 characters: the Worker can tell an id it made from
+ * a made-up one without asking any Durable Object. A call's room id is made the same way, and neither passes for the
+ * other.
+ */
+export const newChannelId = (secret: string): Promise<string> => newId(secret, '')
+export const isChannelId = (secret: string, id: string): Promise<boolean> => isId(secret, id, '')
+export const newRoomId = (secret: string): Promise<string> => newId(secret, 'call')
+export const isRoomId = (secret: string, id: string): Promise<boolean> => isId(secret, id, 'call')
 
 /** Ids, a code's secret and ciphertext are all base64url. */
 export const isToken = (value: unknown, min: number, max: number): value is string =>

@@ -23,7 +23,9 @@ export async function startRelay(vars: Record<string, string>): Promise<Relay> {
   const url = `http://127.0.0.1:${port}`
   for (let i = 0; i < 200; i++) {
     try {
-      if ((await fetch(url + '/health')).ok) {
+      // What it says, and not the status alone: whatever else holds the port may answer 200 to anything.
+      const health = await fetch(url + '/health')
+      if (health.ok && (await health.text()) === 'ok') {
         return {
           url,
           storage,

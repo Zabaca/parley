@@ -10,6 +10,7 @@ import {
   drawnName,
   DEFAULT_RELAY,
   encodeCode,
+  holdsCallLink,
   holdsCode,
   isChannelId,
   isCodeSecret,
@@ -70,12 +71,11 @@ const NONSENSE = 'the relay’s answer made no sense'
 export const CODE_WARNING = 'Anyone holding it can join, and send requests straight to everyone’s Claude.'
 
 export const USAGE = [
-  '/parley                          your channels, in a panel',
+  '/parley                          your channels, in a panel, where Call starts a call',
   '/parley create <channel> <name>  make a channel and get its invite code',
   '/parley join <name>              join with a code, typed into a pane',
   '/parley leave <channel>          leave; its creator closes it for everyone',
   '/parley help                     this',
-  '',
   'Buttons: click (fullscreen), or Ctrl+X then Tab, Tab to move, Enter, Esc. The panel by keyboard: open it with /parley.',
 ].join('\n')
 
@@ -264,6 +264,8 @@ export async function say($: Api, ch: string, value: string): Promise<void> {
     return giveBack($, ch, value, 'Not sent: that looks like a command. Press Esc, then type it at the prompt. With a space first, it is sent.')
   if (holdsCode(value))
     return giveBack($, ch, value, `Not sent: that holds an invite code. ${CODE_WARNING} Give it to them privately.`)
+  if (holdsCallLink(value))
+    return giveBack($, ch, value, 'Not sent: that holds the link to a call, and it would reach everyone’s Claude. Members already see the call here.')
   const channel = await readChannel($, run.dir, ch)
   if (channel === 'unreadable' && (await isStuck($, channelPath(run.dir, ch))))
     return giveBack($, ch, value, 'Not sent: this channel’s file cannot be read. It is named in this panel.')
@@ -551,7 +553,7 @@ export async function removeMember($: Api, channel: ChannelFile, member: string)
   const reply = await api($, channel.relay, 'DELETE', `/v1/channels/${channel.id}/members/${member}`, channel.token)
   if (!reply.ok) return `Not removed: ${explain(reply.error)}.`
   const kept = await keepCode($, channel, reply.data.secret)
-  const dropped = dropMember($, channel.id, member) ? ' What they had waiting is dropped.' : ''
+  const dropped = dropMember($, channel.id, member, true) ? ' What they had waiting is dropped.' : ''
   const changed = kept?.saved
     ? 'The invite code changed with it.'
     : 'The invite code changed too, and could not be saved here: press New code to get one.'

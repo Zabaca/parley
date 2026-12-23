@@ -72,6 +72,9 @@ export type Code = { relay: string; channelId: string; secret: string; seed: str
 /** 16 bytes of channel id, 12 of secret and 16 of seed, then the relay where it is not the usual one. */
 const CODE = /^parley2\.([A-Za-z0-9_-]{59})(?:\.([A-Za-z0-9_-]+))?$/
 
+/** A copy from a terminal's wrapped rows, without the line breaks, spaces and bars they add to it. */
+const unwrapped = (text: string): string => text.replace(/[\s│┃▎▏|⎿]+/g, '')
+
 export function encodeCode(code: Code): string {
   const bytes = new Uint8Array([...fromB64url(code.channelId), ...fromB64url(code.secret), ...fromB64url(code.seed)])
   const relay = code.relay === DEFAULT_RELAY ? '' : '.' + toB64url(new TextEncoder().encode(code.relay))
@@ -79,8 +82,7 @@ export function encodeCode(code: Code): string {
 }
 
 export function decodeCode(text: string): Code | null {
-  // A long code arrives with the line breaks, spaces and bars that a terminal's wrapped rows add to a copy.
-  const match = text.replace(/[\s│┃▎▏|⎿]+/g, '').match(CODE)
+  const match = unwrapped(text).match(CODE)
   if (!match) return null
   try {
     const bytes = fromB64url(match[1]!)
@@ -259,6 +261,37 @@ export const isSecret = shaped(/^[A-Za-z0-9_-]{8,128}$/)
 export const isCodeSecret = shaped(/^[A-Za-z0-9_-]{16}$/)
 /** A message's number, or how many received one. */
 export const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
+/** A call's room. */
+export const isRoomId = shaped(/^[A-Za-z0-9_-]{22}$/)
+const isCallKey = shaped(/^[A-Za-z0-9_-]{43}$/)
+
+// ---- calls ----
+
+/** What a call's announcement holds, sealed for the members: what lets one into the room, and what seals its signals. */
+export type CallWay = { secret: string; key: string }
+
+/** Binds the announcement to its channel and to who the relay says started it. */
+export const callAad = (channelId: string, from: string): string => `parley1|call|${channelId}|${from}`
+
+export function readCall(payload: unknown): CallWay | null {
+  const { secret, key } = (payload ?? {}) as { secret?: unknown; key?: unknown }
+  return isCodeSecret(secret) && isCallKey(key) ? { secret, key } : null
+}
+
+const word = (text: string): string => toB64url(new TextEncoder().encode(text))
+
+/**
+ * The one address a Join opens: the channel's own relay, `/call`, and everything else after the `#`, which no server
+ * is sent. Nothing but what has the shape of each part gets into it, so no member can have another address opened.
+ */
+export function callLink(relay: string, call: CallWay & { room: string; name: string; channel: string }): string | null {
+  if (relayUrl(relay) !== relay) return null
+  if (!isRoomId(call.room) || !readCall(call)) return null
+  return `${relay}/call#${call.room}.${call.secret}.${call.key}.${word(call.name)}.${word(call.channel)}`
+}
+
+/** Whether a text holds a call's link, which lets whoever has it into the call. */
+export const holdsCallLink = (text: string): boolean => /\/call#[A-Za-z0-9_-]{22}\./.test(unwrapped(text))
 
 // ---- how a member is shown ----
 

@@ -1,7 +1,7 @@
 // What stands in for Claude Code and the relay under `claude plugin test`: files in memory, a relay that keeps
 // messages until they are acknowledged, and a record of what reached the screen and Claude.
 import { mock } from 'claude-code/testing'
-import { CARD_AAD, DEFAULT_RELAY, encodeCode, keyFrom, messageAad, newSeed, randomId, seal, toB64url, unseal } from '../hooks/core'
+import { callAad, CARD_AAD, DEFAULT_RELAY, encodeCode, keyFrom, messageAad, newSeed, randomId, seal, toB64url, unseal } from '../hooks/core'
 import { PANEL } from '../hooks/state'
 
 /** A channel id as the relay makes them: 16 bytes, spelt the one way. */
@@ -16,6 +16,8 @@ export const NEXT_SECRET = 'second-secret-00'
 export const CODE = encodeCode({ relay: DEFAULT_RELAY, channelId: CHANNEL, secret: SECRET, seed: SEED })
 export const INTERRUPTED = 'the session was stopped and nobody has sent input since'
 export const CHANNEL_PATH = `/data/channels/${CHANNEL}.json`
+/** The room the relay gives a call made here. */
+export const ROOM = 'roomroomroomroomroom0w'
 
 type Message = { seq: number; id: string; from: string; at: number; body: string }
 type Request = { method: string; path: string; token: string; body: any }
@@ -55,6 +57,14 @@ export type Options = {
   membersGate?: Promise<void>
   /** The first of the mod's prompts waits for this, and is refused with what it resolves to, if anything. */
   submitGate?: Promise<string | undefined>
+  /** The computer the session runs on; macOS where nothing is said. */
+  platform?: 'macos' | 'windows' | 'wsl' | 'linux' | 'unknown'
+  hosted?: boolean
+  remoteWorkspace?: boolean
+  /** Environment variables beside `PARLEY_HOME`. */
+  env?: Record<string, string>
+  /** The program that opens a browser fails, or goes on running. */
+  opener?: 'fails' | 'stays'
 }
 
 export function world(on: any, options: Options = {}) {
@@ -108,7 +118,20 @@ export function world(on: any, options: Options = {}) {
   const refusals = [...(options.refuse ?? [])]
   let cardKey = KEY
 
-  on('env.get', (_$: any, e: any) => ({ value: e.name === 'PARLEY_HOME' ? '/data' : undefined }))
+  on('env.get', (_$: any, e: any) => ({ value: e.name === 'PARLEY_HOME' ? '/data' : options.env?.[e.name] }))
+  on('session.info', () => ({
+    value: { platform: options.platform ?? 'macos', isHosted: !!options.hosted, isWorkspaceRemote: !!options.remoteWorkspace },
+  }))
+  /** The programs run: nothing but the one that opens a browser. */
+  const ran: { argv: string[]; cwd?: string }[] = []
+  on('process.run', (_$: any, e: any) => {
+    ran.push({ argv: [...e.argv], cwd: e.cwd })
+    if (options.opener === 'stays') return new Promise(() => {})
+    const exitCode = options.opener === 'fails' ? 1 : 0
+    return { value: { exitCode, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  /** The calls the relay lists; nothing until one is made, as for a channel that never had one. */
+  let calls: unknown[] | undefined
   on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_PID: '4242' } }))
   on('session.root', () => ({ value: '/work' }))
   on('session.messages', () => ({ value: options.talked ? [{ role: 'user', text: 'earlier', toolUses: [] }] : [] }))
@@ -289,7 +312,10 @@ export function world(on: any, options: Options = {}) {
     let data: unknown = { ok: true }
     if (rest === 'messages' && request.method === 'GET') {
       const after = Number(url.searchParams.get('after') ?? 0)
-      data = { messages: waiting.filter(m => m.seq > after), more: false, members: [...roster.keys()] }
+      data = { messages: waiting.filter(m => m.seq > after), more: false, members: [...roster.keys()], calls }
+    } else if (rest === 'calls') {
+      calls = [...(calls ?? []), { room: ROOM, from: ME, at: 0, body: request.body.body }]
+      data = { room: ROOM }
     } else if (rest === 'messages') data = { id: request.body.id, recipients: 1 }
     else if (rest === 'acks') {
       acked.push(...request.body.seqs)
@@ -332,6 +358,19 @@ export function world(on: any, options: Options = {}) {
   return {
     clock,
     files,
+    ran,
+    /** A call as another member's session announces it; the secret and key are what a link to it holds. */
+    call(from = ALICE, over: Record<string, unknown> = {}, payload: Record<string, unknown> = {}) {
+      const secret = randomId(12)
+      const key = randomId(32)
+      const room = randomId(16)
+      const body = seal(KEY, callAad(CHANNEL, from), { secret, key, ...payload })
+      return { room, from, at: 0, body, secret, key, ...over }
+    },
+    /** What the relay lists from now on. */
+    setCalls(list: unknown[]) {
+      calls = list
+    },
     logs,
     statuses,
     toasts,

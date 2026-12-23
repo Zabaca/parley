@@ -1,10 +1,12 @@
-// The Parley relay: one Durable Object per channel. It sees member ids, sizes and times; message text and names
-// arrive already encrypted with a key it is never given.
+// The Parley relay: one Durable Object per channel, and one per call that is on. It sees member ids, sizes and
+// times; message text and names arrive already encrypted with a key it is never given. It serves the call page.
+import { Call } from './call'
 import { Channel, type Env } from './channel'
 import { limits } from './limits'
-import { bearer, fail, isChannelId, isToken, json, newChannelId, readJson, sha256 } from './util'
+import { callPage } from './page'
+import { bearer, fail, isChannelId, isRoomId, isToken, json, newChannelId, readJson, sha256 } from './util'
 
-export { Channel }
+export { Call, Channel }
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
@@ -31,6 +33,18 @@ export default {
       const channelId = await newChannelId(env.PARLEY_ID_KEY)
       const member = await env.CHANNEL.get(env.CHANNEL.idFromName(channelId)).create(body.card)
       return json({ channelId, ...member })
+    }
+
+    if (pathname === '/call')
+      return request.method === 'GET' || request.method === 'HEAD' ? callPage(request) : fail(404, 'not_found')
+
+    // The page's way to its room. It has no token: what lets it in is the room's secret, said over the socket, so that
+    // it is in no address.
+    const call = pathname.match(/^\/v1\/calls\/([A-Za-z0-9_-]{22})\/socket$/)
+    if (call) {
+      if (!env.PARLEY_ID_KEY) return fail(503, 'relay_not_ready')
+      if (!(await isRoomId(env.PARLEY_ID_KEY, call[1]!))) return fail(404, 'no_call')
+      return env.CALL.get(env.CALL.idFromName(call[1]!)).fetch(request)
     }
 
     const match = pathname.match(/^\/v1\/channels\/([A-Za-z0-9_-]{22})\/[a-z]+(\/[A-Za-z0-9_-]+)?$/)

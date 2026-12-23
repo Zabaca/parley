@@ -4,10 +4,11 @@ import './cloudflare-stub'
 import { startRelay, type Relay } from './relay-server'
 
 const { default: worker } = await import('../relay/index')
-const { newChannelId } = await import('../relay/util')
+const { newChannelId, newRoomId } = await import('../relay/util')
 
 // An id this relay made: one it did not is turned away for that alone.
 const channel = await newChannelId('id-key')
+const room = await newRoomId('id-key')
 
 /** The Worker with a limit that answers `allow`, recording who was counted and which Durable Objects were reached. */
 function run(allow: boolean, method: string, path: string, address = '203.0.113.7') {
@@ -29,6 +30,9 @@ function run(allow: boolean, method: string, path: string, address = '203.0.113.
         return { create: async () => ({ memberId: 'm', token: 't' }), fetch: async () => new Response('{}') }
       },
     },
+    get CALL() {
+      return this.CHANNEL
+    },
   }
   const request = new Request('https://relay.example' + path, {
     method,
@@ -47,11 +51,13 @@ const routes: [string, string][] = [
   ['POST', `/v1/channels/${channel}/messages`],
   ['GET', `/v1/channels/${channel}/socket`],
   ['DELETE', `/v1/channels/${channel}/members/abc`],
+  ['POST', `/v1/channels/${channel}/calls`],
+  ['GET', `/v1/calls/${room}/socket`],
 ]
 
 describe('the per-address limit', () => {
   for (const [method, path] of routes) {
-    test(`${method} ${path.replace(channel, ':id')}: over the limit reaches no Durable Object, under it does`, async () => {
+    test(`${method} ${path.replace(channel, ':id').replace(room, ':room')}: over the limit reaches no Durable Object, under it does`, async () => {
       const over = await run(false, method, path)
       expect(over.status).toBe(429)
       expect(JSON.parse(over.body)).toEqual({ error: 'too_many_requests' })

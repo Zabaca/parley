@@ -6,7 +6,7 @@
 //        {op:'send', ch, id, body}        {op:'ack', ch, seqs}
 //   out  {ev:'ready'}                     {ev:'state', ch, up}            {ev:'gone', ch, reason}
 //        {ev:'message', ch, seq, id, from, at, body}                      {ev:'sent', id, recipients? , error?}
-//        {ev:'members', ch, members, online?, change?, member?}
+//        {ev:'members', ch, members, online?, change?, member?}          {ev:'calls', ch, calls}
 //
 // It ends when its input closes, which is when the session or the mod goes away.
 
@@ -57,8 +57,9 @@ function open(ch: string, channel: Channel): void {
       return
     }
     // Field by field: the relay must not be able to say which event this is, or which channel it is about.
-    const { seq, id, from, at, body, recipients, error, members, online, change, member } = frame ?? {}
+    const { seq, id, from, at, body, recipients, error, members, online, change, member, calls } = frame ?? {}
     if (frame?.type === 'message') out({ ev: 'message', ch, seq, id, from, at, body })
+    if (frame?.type === 'calls') out({ ev: 'calls', ch, calls })
     if (frame?.type === 'sent') out({ ev: 'sent', id, recipients, error })
     if (frame?.type === 'members') out({ ev: 'members', ch, members, online, change, member })
   }

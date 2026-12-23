@@ -46,7 +46,13 @@ export type MessageLine = {
 /** A join, a leave or a pause, as the chat shows it; `who` is a member id, named when drawn. */
 export type EventLine = { kind: 'event'; n: number; at: number; who?: string; text: string }
 
-export type Line = MessageLine | EventLine
+/** Somebody started a call. The line holds no way in: that is in `run.calls`, while the call is open. */
+export type CallLine = { kind: 'call'; n: number; at: number; from: string; room: string }
+
+export type Line = MessageLine | EventLine | CallLine
+
+/** A call that is open, with what lets one into it. In memory only, and drawn only when the person has no browser. */
+export type OpenCall = { room: string; from: string; at: number; secret: string; key: string }
 
 /** The panel's id. */
 export const PANEL = 'parley-panel'
@@ -101,6 +107,8 @@ export const run = {
   pauses: new Map<string, number>(),
   /** Members (`<channel>:<member>`) who left or were removed: nothing of theirs goes to Claude. */
   removed: new Set<string>(),
+  /** Of those, the ones removed: their calls are not offered either, while one who left by choice can be joined. */
+  putOut: new Set<string>(),
   /** Channels whose invite code was replaced and could not be saved: the file holds one that no longer works. */
   staleCode: new Set<string>(),
   pumping: false,
@@ -182,4 +190,12 @@ export const run = {
   ring: new Map<string, string | null>(),
   /** What each site's ring stopped on when it was last drawn. */
   drawn: new Map<string, string>(),
+  /** The calls open on each channel this session receives, as the relay last listed them. */
+  calls: new Map<string, OpenCall[]>(),
+  /** The calls of each channel that already have their line in the chat. */
+  seenCalls: new Map<string, Set<string>>(),
+  /** Channels whose call is being made: a second press must not make a second. */
+  calling: new Set<string>(),
+  /** The call whose link is drawn under it, where no browser could be opened or the clipboard took nothing. */
+  linkShown: '',
 }

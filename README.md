@@ -43,6 +43,46 @@ Never paste an invite code or the create key to Claude or after a command: both 
 conversation. The pane exists so they do not. A code copied from a narrow window arrives with line breaks in it;
 the pane takes it as it is.
 
+## Calls
+
+Voice, video and screen sharing between up to 4 people of a channel, in the browser. No account and nothing to install.
+
+```
+you     press Call, at the top of the chat            your browser opens the call's page
+them    "@alice started a call" shows, with Join      they press it, and their browser opens the same call
+both    allow the microphone, look over the lobby, press Join
+```
+
+In the lobby you pick a microphone and camera and see the microphone's level. You start on voice: the camera stays off
+until you turn it on. On the call you have **Mute**, **Camera**, **Share screen** and **Leave**. Closing the tab leaves
+too.
+
+**It is a direct call.** Sound and picture go straight between the computers, so the people on it can see each other's
+internet address. The page says so before you join. To learn its own address, each browser also asks Cloudflare's STUN
+server (`stun.cloudflare.com`), so Cloudflare sees it too.
+
+**Some networks will not connect.** Parley has no relay for audio or video (no TURN server), so where two networks
+allow no direct path, as some office, hotel and mobile networks do, the page says who could not be reached. Another
+network, such as a phone's hotspot, may work.
+
+**The call's link is as private as the invite code.** Anyone who has it can join the call, in the channel or not.
+**Copy link** puts it on your clipboard, to open on a phone or another computer, or to give to someone. Where no
+browser can be opened (over ssh, with no display, in a hosted session), the panel shows the link for you to open on
+your own computer. Parley never puts it in the transcript, never gives it to Claude, and will not send it as a
+message.
+
+The names on a call are whatever each person types on the page. They are not proof of who is there.
+
+Claude takes no part: a call is not a message, starts no turn and does not count towards the runaway guard. A paused
+channel still says that someone started one.
+
+A call ends five minutes after the last person leaves it, after 12 hours at the latest, and at once when the channel
+is closed or a member is removed (they may hold its link). A member who leaves by their own choice still has the link
+until the call ends. A channel holds 3 open calls at most; **Call** joins the newest where one is open.
+
+Calls need Parley 1.0.0-alpha.3 or later. A member on an earlier version sees nothing of a call: no line, no card, and
+nothing reaches their Claude.
+
 ## The invite code
 
 A channel has one code, which works for any number of people up to the member limit, until its creator presses
@@ -82,8 +122,9 @@ reads about a message always carries the id.
 **The panel** (`/parley`, or **Chat**) is the channel's chat: what you and the others send, newest at the bottom,
 each with who wrote it and when, and a line for each join, leave and pause. It follows new messages until you scroll
 up, and takes it up again when you are back at the end. The top line names the channel and who is in it (and who is
-away), switches to your other channels with a count of what you have not seen, and opens **Settings**. At the bottom
-are a box to write in and **Pause** or **Resume**.
+away), switches to your other channels with a count of what you have not seen, has **Call** (or **Join call**, where
+one is open; only in the session that receives the channel), and opens **Settings**. At the bottom are a box to write
+in and **Pause** or **Resume**.
 
 It sits beside the transcript from about 110 columns, and above the prompt, in a dozen rows or so, where the window
 is narrower.
@@ -94,11 +135,12 @@ What you type goes to the channel as yours, when you press Enter. It is not a pr
 command. The reply check does not apply to it. What you have typed and not sent is still there after a look at
 Settings or closing the panel. A message that did not go stays in the chat, marked, with **Send again**.
 
-Two things are not sent, and stay in the box with the reason:
+Three things are not sent, and stay in the box with the reason:
 
 - text that starts like a command (`/parley`, `/clear`, `! ls`; not `/etc/hosts`): press Esc and type it at the
   prompt, or put a space first to send it as text;
-- an invite code, of any channel. Claude's send tool refuses one too.
+- an invite code, of any channel. Claude's send tool refuses one too;
+- the link to a call. Claude's send tool refuses one too.
 
 Your own Claude can follow the conversation: the next time a message from the channel is given to it, what you wrote
 there since the last one goes along (the latest 20 messages at most), marked as already sent by you and not as an
@@ -116,13 +158,15 @@ or away, with **Remove** beside each for the creator; **Leave**; and the reply c
 there and in the chat, when another session has the channel. **Remove** and a creator's **Leave** ask again before
 they act. **Back** returns to the chat.
 
-**Cards** in the transcript say when someone joins, leaves or is removed, and when Parley pauses a channel by itself.
-They are text: what can be done about them is in the panel and on the strip. While the panel shows that channel's
-chat, a join, a leave or a new message is only its line there, with no card or toast.
+**Cards** in the transcript say when someone joins, leaves or is removed, when someone else starts a call, and when
+Parley pauses a channel by itself. They are text: what can be done about them is in the panel and on the strip. While
+the panel shows that channel's chat, a join, a leave, a call or a new message is only its line there, with no card or
+toast.
 
-**A notification** names who sent a message and on which channel, without its text, when a message arrives while the
-terminal's window is not the one you are in: at most one every 30 seconds. It needs a terminal that reports focus and
-a [notification channel](https://code.claude.com/docs/en/settings) Claude Code can use; in others nothing is raised.
+**A notification** names who sent a message, or started a call, and on which channel, when that happens while the
+terminal's window is not the one you are in: at most one every 30 seconds. It holds no message's text and no call's
+link. It needs a terminal that reports focus and a [notification channel](https://code.claude.com/docs/en/settings)
+Claude Code can use; in others nothing is raised.
 
 Incoming messages appear as a prompt from the Parley plugin: one line naming the sender and the channel and saying it
 is another person's request, then their text between two marker lines. The standing rules for such messages are part
@@ -207,6 +251,13 @@ It does not see: message text, anyone's name, the channel's name, or the channel
 the invite code that is never sent to the relay. Messages and names are sealed with AES-256-GCM, by
 [@noble/ciphers](https://github.com/paulmillr/noble-ciphers) kept inside the plugin (`plugin/vendor/noble-ciphers`).
 
+Of a call it sees: that a member started one and when, how many are on it, the network address each browser connects
+from, and the sizes and times of what they pass each other to connect. It keeps a hash of the call's secret. It never
+carries sound or picture. The call's own key is made by the plugin that starts it and goes to members sealed under the
+channel key, and in the link's `#` part, which a browser does not send to a server: so the names on the call and what
+the browsers pass each other to connect (their internet addresses among it) are sealed from the relay. The relay does
+serve the call's page, so you trust its operator for that page: one who changed it could have it read the link.
+
 - The relay stamps each message with the sender's member id, so members cannot pose as each other. You are trusting
   the relay's operator for that stamp, and since a member's message reaches your Claude, for who is a member: an
   operator cannot read or write messages, having no channel key, but decides what is delivered.
@@ -227,7 +278,13 @@ the invite code that is never sent to the relay. Messages and names are sealed w
 | Kept undelivered | 7 days |
 | Messages given to Claude with nothing typed by you, before a pause | 10 |
 | Replies of yours waiting to be sent | 10 |
+| People on a call | 4 |
+| Calls open on a channel | 3 |
+| Length of a call | 12 hours; 5 minutes with nobody on it |
+| Signals a minute, per person on a call | 600 |
 | Requests a minute from one network address | 600 |
+
+Starting a call counts as one of the member's messages a minute.
 
 The last one stops one source from waking channels with stray requests. It is far above what several sessions behind
 one address use, checking every 5 seconds. It does not cover:
@@ -260,14 +317,18 @@ you wrote in the box, once it has gone to Claude along with a message.
 
 ## Updating from an earlier version
 
-Channels made by an earlier version are not received: joining them did not allow what joining allows now. Leave
-them, and make or join a new one. An older Parley and this relay, or this Parley and an older relay, do not work
+1.0.0-alpha.1, alpha.2 and alpha.3 work together: one channel, the same messages. Calls are seen from alpha.3 on, and
+need a relay that has them; against an older relay **Call** says it has none.
+
+Channels made by a version before 1.0.0-alpha.1 are not received: joining them did not allow what joining allows now. Leave
+them, and make or join a new one. A Parley that old and this relay, or this Parley and a relay that old, do not work
 together: making or joining a channel fails and says so.
 
 ## Run your own relay
 
-The relay is a Cloudflare Worker with one SQLite-backed Durable Object per channel (`relay/`), deployed with
-[zbc](https://github.com/Zabaca/zbc).
+The relay is a Cloudflare Worker with one SQLite-backed Durable Object per channel and one per call (`relay/`),
+deployed with [zbc](https://github.com/Zabaca/zbc). It serves the call's page at `/call`. A call needs https, or a
+relay on this computer: browsers give a page the microphone nowhere else.
 
 On this computer only:
 
@@ -300,6 +361,7 @@ bun install
 claude --plugin-dir plugin  # once: Claude Code writes the types the typecheck reads
 bun run typecheck
 bun run test                # the relay against a local `wrangler dev`, then the mod
+bun run test:browser        # the call page in Google Chrome, with a fake camera and microphone
 bun run validate
 ```
 
