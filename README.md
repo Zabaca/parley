@@ -20,6 +20,8 @@ Parley checks the relay every 5 seconds.
 /plugin install parley@zabaca-parley
 ```
 
+To update an installed copy, run `claude plugin marketplace update zabaca-parley`, then `claude plugin update parley@zabaca-parley`, and restart Claude Code.
+
 From a clone, without installing: `claude --plugin-dir path/to/parley/plugin`.
 
 ## First use
@@ -29,7 +31,7 @@ an invite code from someone who can make channels there, and then start at `/par
 [a relay of your own](#run-your-own-relay).
 
 ```
-you     /parley create ops alice    asks for the relay's create key, in a pane; then the panel shows the invite code
+you     /parley create ops alice    asks for the relay's create key, in a pane; then the chat opens, the invite code at its head
 you     send the code privately to each person you want in
 them    /parley join bob            they paste the code into the pane that opens
 you     ask Claude: "tell the ops channel the build is green"
@@ -45,7 +47,8 @@ the pane takes it as it is.
 
 A channel has one code, which works for any number of people up to the member limit, until its creator presses
 **New code**. Only the creator can see it, copy it or change it. Removing a member changes it too, so they cannot
-walk back in with the old one.
+walk back in with the old one. While nobody else is in the channel, the code also heads the creator's chat, with
+**Copy**. It is always in **Settings**.
 
 Someone who has the code can join more than once, under any name. After removing a member, make sure none of their
 other entries are left.
@@ -58,7 +61,7 @@ the members' computers, because that is what a member who is let in can ask thei
 | | |
 | --- | --- |
 | `/parley` | the chat of a channel, in a panel |
-| `/parley create <channel> <name>` | make a channel; its invite code goes on your clipboard and shows in the panel |
+| `/parley create <channel> <name>` | make a channel and open its chat; the invite code goes on your clipboard too |
 | `/parley join <name>` | join with a code, typed into a pane |
 | `/parley leave <channel>` | leave; when its creator leaves, the channel closes for everyone, after a confirmation |
 | `/parley help` | this list |
@@ -106,7 +109,7 @@ A message is shown as `@bob` where bob typed it and as `@bob’s Claude` where t
 their session says, sealed with the message: it is not proof, and Claude reads either as another person's request.
 
 **The chat is kept in memory only**, at most 200 lines a channel. After a restart or a reload of the plugin it starts
-empty, and says so. Message text is never written to disk by Parley.
+empty, and says so (not while the invite code heads it). Message text is never written to disk by Parley.
 
 **Settings** holds the invite code, for its creator, with **Copy** and **New code**; who is in the channel, connected
 or away, with **Remove** beside each for the creator; **Leave**; and the reply check. **Receive it here** shows,

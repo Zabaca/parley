@@ -5,6 +5,7 @@ import type { CoreEngineInterface as Api, RenderSurface } from 'claude-code'
 import {
   CARD_AAD,
   channelName,
+  copiedSaid,
   decodeCode,
   drawnName,
   DEFAULT_RELAY,
@@ -129,10 +130,13 @@ function status(channels: ChannelFile[]): string {
 
 // ---- the panel ----
 
-/** Says whether the panel could be placed: the command answers in text as well, so one that cannot loses nothing. */
-export async function openPanel($: Api, view: typeof run.view = 'chat'): Promise<boolean> {
+/**
+ * Opens on the chat: only the Settings button, and a creator's `leave`, which asks there, turn it to Settings. Says
+ * whether the panel could be placed: the command answers in text as well, so one that cannot loses nothing.
+ */
+export async function openPanel($: Api): Promise<boolean> {
   run.said = ''
-  run.view = view
+  run.view = 'chat'
   const channel = shownChannel((await listChannels($, run.dir)).channels)
   if (channel) run.seeds.set(channel.id, run.typed.get(channel.id) ?? '')
   forgetRing(PANEL)
@@ -143,8 +147,7 @@ export async function openPanel($: Api, view: typeof run.view = 'chat'): Promise
     placed = (await $.ui.open({ id: PANEL, title: 'Parley', closeOnEscape: true, focus: true, rows: 30 })).isPlaced
   } catch {}
   $.ui.invalidate('ui.render')
-  if (view === 'chat') followSoon($)
-  else topSoon($)
+  followSoon($)
   $.clock.after(1, () => listMembers($))
   return placed
 }
@@ -395,12 +398,16 @@ async function freeName($: Api, wanted: string): Promise<string> {
 
 async function adopt($: Api, channel: ChannelFile): Promise<void> {
   run.leaving.delete(channel.id)
-  run.chat = channel.id
   await writeJson($, channelPath(run.dir, channel.id), channel)
+  // A panel already up, also on Settings, shows the new channel’s chat. Only once its file is there: a panel drawn
+  // before that finds no such channel, and would go back to another one’s chat and stay on it.
+  run.chat = channel.id
+  run.view = 'chat'
   await claimLease($, run.dir, channel.id, run.holder, true)
   await ensureTool($)
   // From a timer: this runs inside a command, where nothing may be handed to Claude.
   $.clock.after(1, () => tick($))
+  followSoon($)
 }
 
 async function copy($: Api, text: string, surface?: RenderSurface): Promise<boolean> {
@@ -447,11 +454,11 @@ async function createChannel($: Api, wanted: string, me: string, createKey: stri
   // The code goes on the clipboard and into the panel, and nowhere else: Claude Code saves every row of the
   // transcript, and a command's answer, on disk.
   run.confirm = ''
-  const placed = await openPanel($, 'settings')
-  const where = placed ? 'shown in the Parley panel' : 'under Settings in /parley'
+  const placed = await openPanel($)
+  const where = placed ? 'shown in the Parley panel' : 'in the chat that /parley opens'
   if (copied) return `Created #${name}. Its invite code is on your clipboard and ${where}.`
   if (placed) return `Created #${name}. Its invite code is ${where}. The clipboard did not take it.`
-  return `Created #${name}. The clipboard did not take its invite code, and there is no room for the panel here: widen the window, then type /parley and press Settings to see it.`
+  return `Created #${name}. The clipboard did not take its invite code, and there is no room for the panel here: widen the window, then type /parley to see it.`
 }
 
 async function join($: Api, text: string, me: string): Promise<string> {
@@ -505,7 +512,7 @@ export async function copyCode($: Api, channel: ChannelFile, surface?: RenderSur
   const code = codeOf(channel)
   if (!code) return `This computer holds no code for #${channel.name}: press New code.`
   return (await copy($, code, surface))
-    ? `The code for #${channel.name} is on your clipboard. ${CODE_WARNING}`
+    ? `${copiedSaid(channel.name)} ${CODE_WARNING}`
     : 'The clipboard did not take it: select the code in the panel.'
 }
 

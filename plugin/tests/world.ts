@@ -201,8 +201,8 @@ export function world(on: any, options: Options = {}) {
 
   /** Holds the next look at the channel's file, which then reads it as it was when asked. */
   let stall: Promise<void> | undefined
-  /** The channel's file cannot be written. */
-  const disk = { readOnly: false }
+  /** The channel's file cannot be written; or what happens while it is, before it can be read. */
+  const disk: { readOnly: boolean; meanwhile?: () => Promise<unknown> } = { readOnly: false }
   on('fs.read', async (_$: any, e: any) => {
     const file = files.get(e.path)
     if (stall && e.path === CHANNEL_PATH) {
@@ -212,8 +212,13 @@ export function world(on: any, options: Options = {}) {
     }
     return file ? { value: file.text } : { deny: 'ENOENT' }
   })
-  on('fs.write', (_$: any, e: any) => {
+  on('fs.write', async (_$: any, e: any) => {
     if (disk.readOnly && e.path === CHANNEL_PATH) return { deny: 'EROFS' }
+    if (disk.meanwhile && e.path === CHANNEL_PATH) {
+      const { meanwhile } = disk
+      disk.meanwhile = undefined
+      await meanwhile()
+    }
     const version = files.get(e.path)?.version ?? 0
     if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
     put(e.path, e.text)
