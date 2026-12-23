@@ -1,6 +1,6 @@
 // A call's room on the relay: who may make one, who gets in, what is handed across, and when it ends. The call page
 // itself is run in a browser by test/browser/call.ts.
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { afterAll, afterEach, beforeAll, describe, expect, setSystemTime, test } from 'bun:test'
 import './cloudflare-stub'
 import { Database } from 'bun:sqlite'
 import { createHash, randomBytes } from 'node:crypto'
@@ -366,6 +366,7 @@ function alone() {
   Object.assign(globalThis, { WebSocketRequestResponsePair: class {} })
   return {
     ctx: { storage, id: { toString: () => 'channel-1' }, getWebSockets: () => [], setWebSocketAutoResponse() {} } as never,
+    db,
     values,
     tables,
     alarmAt: () => alarm,
@@ -378,10 +379,11 @@ function alone() {
 }
 
 /** A channel whose calls' rooms can be made unreachable. */
-async function cutOff() {
+async function cutOff(vars: Record<string, string> = {}) {
   const own = alone()
   const rooms = { down: false, ended: [] as string[] }
   const env = {
+    ...vars,
     PARLEY_ID_KEY: 'id-key',
     CALL: {
       idFromName: (name: string) => name,
@@ -408,10 +410,17 @@ async function cutOff() {
   }
   const join = () => ask('POST', 'join', '', { secret: creator.secret, card: 'card' })
   const call = async () => (await ask('POST', 'calls', creator.token, { hash: hash('x'), body: 'sealed' })).room as string
-  return { ...own, rooms, channel, creator, ask, join, call }
+  /** The rooms still written down as ones to end. */
+  const written = () => own.db.query<{ room: string }, []>('SELECT room FROM ending').all().map(row => row.room).sort()
+  return { ...own, env, rooms, channel, creator, ask, join, call, written }
 }
 
+const HALF_DAY = 12 * 60 * 60 * 1000
+const later = (ms: number) => setSystemTime(new Date(Date.now() + ms))
+
 describe('when a room or its channel cannot be reached', () => {
+  afterEach(() => void setSystemTime())
+
   test('a room that cannot tell its channel it is over stays, and tells it later', async () => {
     const own = alone()
     const channel = { down: true, told: [] as string[] }
@@ -472,6 +481,73 @@ describe('when a room or its channel cannot be reached', () => {
     await it.ring(it.channel)
     expect(it.rooms.ended).toEqual([room])
     expect(it.tables()).toEqual([])
+  })
+
+  test('a room that can never be reached is given up on once no call could be that old', async () => {
+    const it = await cutOff()
+    const bob = await it.join()
+    const room = await it.call()
+    it.rooms.down = true
+    await it.ask('DELETE', `members/${bob.memberId}`, it.creator.token)
+    later(HALF_DAY - 60_000)
+    await it.ring(it.channel)
+    expect([it.written(), it.alarmAt() === null]).toEqual([[room], false])
+    later(120_000)
+    await it.ring(it.channel)
+    expect([it.written(), it.alarmAt()]).toEqual([[], null])
+  })
+
+  test('a closed channel gives up in the same time, and then keeps nothing', async () => {
+    const it = await cutOff()
+    await it.call()
+    it.rooms.down = true
+    await it.ask('DELETE', 'all', it.creator.token)
+    later(HALF_DAY + 60_000)
+    await it.ring(it.channel)
+    expect([it.tables(), it.alarmAt()]).toEqual([[], null])
+  })
+
+  // The table as it was first deployed, with no time on its rows.
+  const asFirstMade = (it: Awaited<ReturnType<typeof cutOff>>) => {
+    it.db.run('CREATE TABLE ending (room TEXT PRIMARY KEY)')
+    it.db.run(`INSERT INTO ending (room) VALUES ('an-old-room')`)
+  }
+
+  test('a room written down before rooms had a time is asked like any other', async () => {
+    const it = await cutOff()
+    asFirstMade(it)
+    await it.ring(it.channel)
+    expect([it.rooms.ended, it.written()]).toEqual([['an-old-room'], []])
+  })
+
+  test('one that cannot be reached is given its time from then, beside the newer ones', async () => {
+    const it = await cutOff()
+    const bob = await it.join()
+    const room = await it.call()
+    asFirstMade(it)
+    it.rooms.down = true
+    expect((await it.ask('DELETE', `members/${bob.memberId}`, it.creator.token)).ok).toBe(true)
+    await it.ring(it.channel)
+    expect(it.written()).toEqual(['an-old-room', room].sort())
+    later(HALF_DAY + 60_000)
+    await it.ring(it.channel)
+    expect(it.written()).toEqual([])
+  })
+
+  test('with no way to reach a room at all, messages still expire', async () => {
+    const it = await cutOff({ LIMIT_TTL_MS: '1000' })
+    const bob = await it.join()
+    await it.join()
+    await it.call()
+    await it.ask('POST', 'messages', it.creator.token, { id: 'message-1', body: 'sealed' })
+    it.rooms.down = true
+    await it.ask('DELETE', `members/${bob.memberId}`, it.creator.token)
+    // As a deployment that lost the rooms' binding would be.
+    delete (it.env as { CALL?: unknown }).CALL
+    later(2000)
+    await it.ring(it.channel)
+    expect(it.db.query('SELECT COUNT(*) AS n FROM messages').get()).toEqual({ n: 0 })
+    expect([it.written().length, it.alarmAt() === null]).toEqual([1, false])
   })
 })
 

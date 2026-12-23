@@ -44,6 +44,9 @@ type Stored = { seq: number; msg_id: string; sender: string; at: number; body: s
 /** One open call: its room, who started it and when, and what they sealed for the other members. */
 type OpenCall = { room: string; from: string; at: number; body: string }
 
+/** A call's room to be ended, and when to stop asking it. */
+type Ending = { room: string; until: number }
+
 type NewMember = { memberId: string; token: string; hash: string }
 
 /** The relay keeps only the token's hash. */
@@ -344,33 +347,50 @@ export class Channel extends DurableObject<Env> {
   }
 
   /** Rooms taken off the list that have not yet said they ended. */
-  private endingRooms(): string[] {
-    return this.hasTable('ending') ? this.rows<{ room: string }>('SELECT room FROM ending').map(row => row.room) : []
+  private endingRooms(): Ending[] {
+    if (!this.hasTable('ending')) return []
+    this.timeEnding()
+    return this.rows<Ending>('SELECT room, until FROM ending')
+  }
+
+  /** A table made before rooms were given up on has no time on its rows: they get theirs from now. */
+  private timeEnding(): void {
+    if (!this.rows(`SELECT name FROM sqlite_master WHERE name = 'ending' AND sql LIKE '%until%'`).length)
+      this.ctx.storage.sql.exec('ALTER TABLE ending ADD COLUMN until INTEGER')
+    this.rows('UPDATE ending SET until = ? WHERE until IS NULL', Date.now() + this.limits.callMaxMs)
+  }
+
+  /** A room to be ended from now on. It is asked for as long as a call may last, by when it lets nobody in. */
+  private toAsk(room: string): Ending {
+    return { room, until: Date.now() + this.limits.callMaxMs }
   }
 
   /** Writes rooms down as ones to end. Nothing is awaited, so it is one step with what takes them off the list. */
-  private toEnd(rooms: string[]): void {
+  private toEnd(rooms: Ending[]): void {
     if (!rooms.length) return
-    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS ending (room TEXT PRIMARY KEY)')
-    for (const room of rooms) this.rows('INSERT OR IGNORE INTO ending (room) VALUES (?)', room)
+    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS ending (room TEXT PRIMARY KEY, until INTEGER)')
+    this.timeEnding()
+    for (const { room, until } of rooms) this.rows('INSERT OR IGNORE INTO ending (room, until) VALUES (?, ?)', room, until)
   }
 
   /**
-   * Asks each room that is to end. One that cannot be reached stays written down and the alarm asks it again: whoever
-   * was put out may hold the way into it.
+   * Asks each room that is to end. One that cannot be reached stays written down and the alarm asks it again, since
+   * whoever was put out may hold the way into it, until its time is past.
    */
   private async endWritten(): Promise<void> {
-    const rooms = this.endingRooms()
-    if (!rooms.length) return
+    if (!this.hasTable('ending')) return
+    this.timeEnding()
+    this.rows('DELETE FROM ending WHERE until <= ?', Date.now())
     const ended = await Promise.all(
-      rooms.map(room =>
-        this.env.CALL.get(this.env.CALL.idFromName(room))
-          .end()
-          .then(
-            () => room,
-            () => null,
-          ),
-      ),
+      this.endingRooms().map(async ({ room }) => {
+        // Caught here also where it cannot even be asked, as with no binding: the alarm has other work after this.
+        try {
+          await this.env.CALL.get(this.env.CALL.idFromName(room)).end()
+          return room
+        } catch {
+          return null
+        }
+      }),
     )
     // The channel may have been closed while a room was being asked.
     if (!this.hasTable('ending')) return
@@ -389,7 +409,7 @@ export class Channel extends DurableObject<Env> {
   private async endCalls(): Promise<void> {
     const rooms = this.openRooms()
     if (rooms.length) {
-      this.toEnd(rooms)
+      this.toEnd(rooms.map(room => this.toAsk(room)))
       this.rows('DELETE FROM calls')
       this.tellCalls()
     }
@@ -468,7 +488,8 @@ export class Channel extends DurableObject<Env> {
 
   private async close(): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) shut(ws, CLOSE_CHANNEL_CLOSED, 'channel closed')
-    const rooms = [...this.openRooms(), ...this.endingRooms()]
+    // Those already being asked keep the time they had.
+    const rooms = [...this.endingRooms(), ...this.openRooms().map(room => this.toAsk(room))]
     await this.ctx.storage.deleteAlarm()
     await this.ctx.storage.deleteAll()
     // After the channel is gone, so that nothing gets in while its calls are being ended.
