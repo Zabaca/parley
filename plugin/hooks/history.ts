@@ -20,6 +20,15 @@ export function note(ch: string, at: number, text: string, who?: string): void {
   push(ch, { kind: 'event', n: run.nextLine++, at, who, text })
 }
 
+/** A call's line, once: false where it has one. */
+export function noteCall(ch: string, at: number, from: string, room: string): boolean {
+  const seen = run.seenCalls.get(ch) ?? new Set<string>()
+  if (seen.has(room)) return false
+  run.seenCalls.set(ch, seen.add(room))
+  push(ch, { kind: 'call', n: run.nextLine++, at, from, room })
+  return true
+}
+
 /** A message's line: the one it already has, where it was seen or tried before. */
 export function record(ch: string, message: Omit<MessageLine, 'kind' | 'n'>): MessageLine {
   const same = run.history.get(ch)?.find(l => l.kind === 'message' && l.id === message.id && l.from === message.from)
@@ -42,6 +51,7 @@ export function forgetHistory(ch: string): void {
   run.unread.delete(ch)
   run.typed.delete(ch)
   run.seeds.delete(ch)
+  run.seenCalls.delete(ch)
 }
 
 /** How much of what the person wrote goes to Claude with one message. */

@@ -1,13 +1,17 @@
 // One channel. Members hold their own tokens, the relay stamps each message with the sender's member id, and a
 // message is deleted once every recipient has acknowledged it (or after the time limit). Whoever holds the channel's
 // invite code may join, until the creator's computer is given a new one; only the hash of its secret is kept. Sockets
-// hibernate: the object sleeps while they stay connected, and pings are answered without waking it.
+// hibernate: the object sleeps while they stay connected, and pings are answered without waking it. The channel also
+// keeps which of its calls are open (call.ts), apart from its messages: an older plugin, which knows nothing of
+// calls, reads past them.
 import { DurableObject } from 'cloudflare:workers'
+import type { Call } from './call'
 import { limits, type LimitVars, type Limits } from './limits'
-import { bearer, fail, isToken, json, randomId, readJson, sha256 } from './util'
+import { bearer, fail, isToken, json, newRoomId, randomId, readJson, sha256 } from './util'
 
 export type Env = LimitVars & {
   CHANNEL: DurableObjectNamespace<Channel>
+  CALL: DurableObjectNamespace<Call>
   REQUEST_LIMIT: RateLimit
   PARLEY_CREATE_KEY?: string
   /** Marks the channel ids this relay made (util.ts). */
@@ -30,11 +34,15 @@ const SOCKET_HEARD_MS = 60_000
 const POLL_HEARD_MS = 15_000
 /** `readyState` of a socket that is neither going nor gone. */
 const OPEN = 1
+/** How long until a call's room that could not be reached is asked again to end. */
+const RETRY_MS = 5_000
 
 type Attached = { member: string; at?: number }
 type Member = { id: string; creator: boolean }
 type Change = 'joined' | 'left' | 'removed'
 type Stored = { seq: number; msg_id: string; sender: string; at: number; body: string }
+/** One open call: its room, who started it and when, and what they sealed for the other members. */
+type OpenCall = { room: string; from: string; at: number; body: string }
 
 type NewMember = { memberId: string; token: string; hash: string }
 
@@ -139,7 +147,15 @@ export class Channel extends DurableObject<Env> {
       const after = Number(url.searchParams.get('after') ?? 0)
       const messages = this.pendingFor(me.id, Number.isFinite(after) ? after : 0, PAGE)
       this.checked.set(me.id, Date.now())
-      return json({ messages, more: messages.length === PAGE, members: this.memberIds(), online: this.online() })
+      // Calls go with the answer only where one was ever made, so that a channel without stays as it was.
+      const calls = this.hasCalls() ? { calls: this.calls() } : {}
+      return json({ messages, more: messages.length === PAGE, members: this.memberIds(), online: this.online(), ...calls })
+    }
+    if (what === 'calls' && method === 'POST') {
+      const body = await readJson(request, 4096)
+      if (!body) return fail(400, 'bad_request')
+      const started = await this.startCall(me.id, body.hash, body.body)
+      return 'error' in started ? fail(started.status, started.error) : json(started)
     }
     if (what === 'acks' && method === 'POST') {
       const body = await readJson(request, 16_384)
@@ -167,6 +183,8 @@ export class Channel extends DurableObject<Env> {
       this.remove(which)
       if (code) this.rows('UPDATE code SET hash = ?', code.hash)
       this.tell(code ? 'removed' : 'left', which)
+      // One put out may hold the way into a call that is on: every call ends, and a new one is started without them.
+      if (code) await this.endCalls()
       return json(code ? { ok: true, secret: code.secret } : { ok: true })
     }
 
@@ -213,26 +231,15 @@ export class Channel extends DurableObject<Env> {
     if (known) return { id, recipients: this.rows('SELECT 1 FROM pending WHERE seq = ?', known.seq).length }
 
     const now = Date.now()
-    const [rate] = this.rows<{ window_start: number; window_count: number }>(
-      'SELECT window_start, window_count FROM members WHERE id = ?',
-      sender,
-    )
-    // Removed while the message was still arriving.
-    if (!rate) return { status: 401, error: 'not_a_member' }
-    const fresh = now - rate.window_start >= 60_000
-    if (!fresh && rate.window_count >= this.limits.perMinute) return { status: 429, error: 'rate_limited' }
+    const count = this.minute(sender, now)
+    if ('error' in count) return count
 
     const recipients = this.rows<{ id: string }>('SELECT id FROM members WHERE id != ?', sender)
     if (recipients.length === 0) return { id, recipients: 0 }
     this.expire(now)
     if (this.rows('SELECT 1 FROM messages').length >= this.limits.stored) return { status: 409, error: 'channel_backlog_full' }
 
-    this.rows(
-      'UPDATE members SET window_start = ?, window_count = ? WHERE id = ?',
-      fresh ? now : rate.window_start,
-      fresh ? 1 : rate.window_count + 1,
-      sender,
-    )
+    count.spend()
     const [row] = this.rows<{ seq: number }>(
       'INSERT INTO messages (sender, msg_id, at, body) VALUES (?, ?, ?, ?) RETURNING seq',
       sender,
@@ -247,6 +254,146 @@ export class Channel extends DurableObject<Env> {
 
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + this.limits.ttlMs)
     return { id, recipients: recipients.length }
+  }
+
+  /** Whether a member may send one more this minute, and what counts it. */
+  private minute(sender: string, now: number): { spend: () => void } | { error: string; status: number } {
+    const [rate] = this.rows<{ window_start: number; window_count: number }>(
+      'SELECT window_start, window_count FROM members WHERE id = ?',
+      sender,
+    )
+    // Removed while the request was still arriving.
+    if (!rate) return { status: 401, error: 'not_a_member' }
+    const fresh = now - rate.window_start >= 60_000
+    if (!fresh && rate.window_count >= this.limits.perMinute) return { status: 429, error: 'rate_limited' }
+    return {
+      spend: () => {
+        this.rows(
+          'UPDATE members SET window_start = ?, window_count = ? WHERE id = ?',
+          fresh ? now : rate.window_start,
+          fresh ? 1 : rate.window_count + 1,
+          sender,
+        )
+      },
+    }
+  }
+
+  private hasTable(name: string): boolean {
+    return this.rows(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?`, name).length > 0
+  }
+
+  private hasCalls(): boolean {
+    return this.hasTable('calls')
+  }
+
+  private calls(): OpenCall[] {
+    if (!this.hasCalls()) return []
+    // The age limit again here, for a room that could not say it had ended.
+    return this.rows<OpenCall>(
+      'SELECT room, sender AS "from", at, body FROM calls WHERE at > ? ORDER BY at, room',
+      Date.now() - this.limits.callMaxMs,
+    )
+  }
+
+  /** The whole list, so that one frame is enough to say which calls are on and which are over. */
+  private tellCalls(): void {
+    // The channel may have been closed while a room was being asked for something.
+    if (this.exists()) this.broadcast(JSON.stringify({ type: 'calls', calls: this.calls() }))
+  }
+
+  /**
+   * Makes a room for a member. The caller keeps the room's secret, of which the relay is given the hash, and seals it,
+   * with a key the relay never gets, for the other members.
+   */
+  private async startCall(
+    sender: string,
+    hash: unknown,
+    body: unknown,
+  ): Promise<{ room: string } | { error: string; status: number }> {
+    if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash) || !isToken(body, 1, this.limits.callBody))
+      return { status: 400, error: 'bad_request' }
+    const room = await newRoomId(this.env.PARLEY_ID_KEY!)
+    // From the count to the insert nothing is awaited, so that no two starts pass the limit together.
+    const now = Date.now()
+    const count = this.minute(sender, now)
+    if ('error' in count) return count
+    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS calls (room TEXT PRIMARY KEY, sender TEXT NOT NULL, at INTEGER NOT NULL, body TEXT NOT NULL)')
+    this.rows('DELETE FROM calls WHERE at <= ?', now - this.limits.callMaxMs)
+    if (this.rows('SELECT 1 FROM calls').length >= this.limits.calls) return { status: 409, error: 'call_limit' }
+    count.spend()
+    this.rows('INSERT INTO calls (room, sender, at, body) VALUES (?, ?, ?, ?)', room, sender, now, body)
+    try {
+      await this.env.CALL.get(this.env.CALL.idFromName(room)).open(room, this.ctx.id.toString(), hash)
+    } catch (error) {
+      this.rows('DELETE FROM calls WHERE room = ?', room)
+      throw error
+    }
+    this.tellCalls()
+    return { room }
+  }
+
+  /** A room's own word that it has ended. */
+  async callEnded(room: string): Promise<void> {
+    if (!this.exists() || !this.hasCalls()) return
+    this.rows('DELETE FROM calls WHERE room = ?', room)
+    this.tellCalls()
+  }
+
+  private openRooms(): string[] {
+    return this.hasCalls() ? this.rows<{ room: string }>('SELECT room FROM calls').map(row => row.room) : []
+  }
+
+  /** Rooms taken off the list that have not yet said they ended. */
+  private endingRooms(): string[] {
+    return this.hasTable('ending') ? this.rows<{ room: string }>('SELECT room FROM ending').map(row => row.room) : []
+  }
+
+  /** Writes rooms down as ones to end. Nothing is awaited, so it is one step with what takes them off the list. */
+  private toEnd(rooms: string[]): void {
+    if (!rooms.length) return
+    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS ending (room TEXT PRIMARY KEY)')
+    for (const room of rooms) this.rows('INSERT OR IGNORE INTO ending (room) VALUES (?)', room)
+  }
+
+  /**
+   * Asks each room that is to end. One that cannot be reached stays written down and the alarm asks it again: whoever
+   * was put out may hold the way into it.
+   */
+  private async endWritten(): Promise<void> {
+    const rooms = this.endingRooms()
+    if (!rooms.length) return
+    const ended = await Promise.all(
+      rooms.map(room =>
+        this.env.CALL.get(this.env.CALL.idFromName(room))
+          .end()
+          .then(
+            () => room,
+            () => null,
+          ),
+      ),
+    )
+    // The channel may have been closed while a room was being asked.
+    if (!this.hasTable('ending')) return
+    for (const room of ended) if (room) this.rows('DELETE FROM ending WHERE room = ?', room)
+    if (this.endingRooms().length) return this.wakeBy(Date.now() + RETRY_MS)
+    // A closed channel keeps nothing.
+    if (!this.exists()) await this.ctx.storage.deleteAll()
+  }
+
+  /** The alarm at this time, or left where it is set for sooner. */
+  private async wakeBy(at: number): Promise<void> {
+    const set = await this.ctx.storage.getAlarm()
+    if (set === null || at < set) await this.ctx.storage.setAlarm(at)
+  }
+
+  private async endCalls(): Promise<void> {
+    const rooms = this.openRooms()
+    if (rooms.length) {
+      this.toEnd(rooms)
+      this.rows('DELETE FROM calls')
+      this.tellCalls()
+    }
+    await this.endWritten()
   }
 
   private memberIds(): string[] {
@@ -321,8 +468,12 @@ export class Channel extends DurableObject<Env> {
 
   private async close(): Promise<void> {
     for (const ws of this.ctx.getWebSockets()) shut(ws, CLOSE_CHANNEL_CLOSED, 'channel closed')
+    const rooms = [...this.openRooms(), ...this.endingRooms()]
     await this.ctx.storage.deleteAlarm()
     await this.ctx.storage.deleteAll()
+    // After the channel is gone, so that nothing gets in while its calls are being ended.
+    this.toEnd(rooms)
+    await this.endWritten()
   }
 
   private expire(now: number): void {
@@ -332,11 +483,13 @@ export class Channel extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
+    await this.endWritten()
     // Also for a channel from before codes: what it still holds expires like any other.
-    if (!this.rows(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'messages'`).length) return
+    if (!this.hasTable('messages')) return
     this.expire(Date.now())
     const [oldest] = this.rows<{ at: number | null }>('SELECT MIN(at) AS at FROM messages')
-    if (oldest?.at != null) await this.ctx.storage.setAlarm(oldest.at + this.limits.ttlMs)
+    // Not past the next time a room is to be asked.
+    if (oldest?.at != null) await this.wakeBy(oldest.at + this.limits.ttlMs)
   }
 
   /** A refusal is told over an opened socket, because a client cannot read the status of a refused upgrade. */
@@ -360,6 +513,8 @@ export class Channel extends DurableObject<Env> {
     // Before the messages, so that a new member is known by the time their first one is read.
     deliver(server, this.membersFrame())
     this.broadcast(this.membersFrame(), server)
+    // After the members, by whose names a call is announced. An older helper passes over a frame it does not know.
+    if (this.hasCalls()) deliver(server, JSON.stringify({ type: 'calls', calls: this.calls() }))
     for (const message of this.pendingFor(me.id, 0, this.limits.stored)) {
       deliver(server, JSON.stringify({ type: 'message', ...message }))
     }

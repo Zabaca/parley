@@ -50,6 +50,10 @@ no private names, addresses or keys, and no em dashes.
 - A Box with `borderStyle: 'quote'` costs a blank row above and below. The chat sets others' words in a column of
   their own instead, so that no wrapped line of theirs can start where Parley's lines start.
 - The window's focus is told only to a `Client` surface module (`focus.ts`), and only by a terminal that reports it.
+- `$.process.run` takes an argv with no shell, and at its `timeoutMs` kills the child and rejects: an opener that may
+  stay as long as the browser is raced, not waited for (`calls.ts`).
+- `$.ui.copy` runs `pbcopy` from the PATH on macOS: a test session overwrites the clipboard unless a stand-in is first
+  on it, as one for `open` keeps a browser from opening.
 
 ## Working on it
 
@@ -66,6 +70,12 @@ no private names, addresses or keys, and no em dashes.
   removing the rule and seeing it fail.
 - Paused means nothing reaches Claude: `pump` (live.ts) is the one way in, and it reads the channel's file before
   each submit. The invite code is shown in the panel and copied to the clipboard, nowhere else.
+- A call's link is held to the invite code's rule: it goes to the browser, the clipboard or the panel.
+- A call is announced beside the messages (a `calls` frame, a `calls` field of a poll), never as one: a released
+  plugin that opens a sealed message without `text` writes a false "could not be decrypted" row, and one with `text`
+  gives it to Claude. Check what released versions do with anything new on the wire.
+- `claude plugin test`'s clock does not advance while a press is awaited: where the press waits on the clock, start
+  it, advance, then await it.
 - Joining a channel is the person's consent to its members' messages reaching Claude. A change that lets a session
   into a channel some other way, or keeps one in after the meaning changes (the channel file's `v`), is a change to
   what the person agreed to.
@@ -73,7 +83,9 @@ no private names, addresses or keys, and no em dashes.
 ## Deploy
 
 `bunx @zabaca/zbc apply production`, never `wrangler deploy` by hand. `zbc destroy` would delete every channel and
-undelivered message, and so would changing `PARLEY_ID_KEY`, which every channel id is checked against. The repository
+undelivered message, and so would changing `PARLEY_ID_KEY`, which every channel id is checked against. Durable Object
+classes are added under a new migration tag in `wrangler.jsonc` and an applied tag is never edited; Cloudflare cannot
+roll the Worker back past one, so a way back keeps the class and its tag. The repository
 holds no Cloudflare token, not even encrypted: give the apply one in `CLOUDFLARE_API_TOKEN` at run time, and never
 print it or write it to a file. The cloudflare module reads it from there (`deployToken`, our change to zbc's module:
 keep it through `zbc update`). The create key is `PARLEY_CREATE_KEY` in the production secrets; read it with

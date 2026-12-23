@@ -39,6 +39,7 @@ const REASONS: Record<string, string> = {
   relay_not_ready: 'the relay is not set up yet',
   channel_backlog_full: 'the channel is holding as many unread messages as it can (500)',
   channel_full: 'the channel already has as many members as it can (20)',
+  call_limit: 'the channel already has as many calls open as it can (3)',
   bad_code: 'the invite code is wrong or has been replaced; ask the creator for the current one',
   bad_request: 'the relay did not understand the request. It may be running an older Parley',
   bad_create_key: 'the relay refused the create key',

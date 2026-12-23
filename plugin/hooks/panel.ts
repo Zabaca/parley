@@ -20,10 +20,11 @@ import {
   use,
   where,
 } from './commands'
+import { copyCallLink, joinCall, linkOf, startCall } from './calls'
 import { copiedSaid, drawnName, measure, wrapRows } from './core'
 import { channelPath, isCurrent, listChannels, replyCheckOn, type ChannelFile } from './files'
 import { isPaused, pause, resume, shownAs } from './live'
-import { run, type Line, type MessageLine } from './state'
+import { run, type CallLine, type Line, type MessageLine } from './state'
 import { button, draftItem, fitted, others, row, withChannel, type Els } from './ui'
 
 type PanelEls = Els & Pick<Elements['terminal'], 'Input'>
@@ -92,7 +93,7 @@ function stuckFile($: Api, els: PanelEls, id: string): RenderElement {
 
 // ---- the chat ----
 
-/** One row: the channel, the others this session knows, who is in it, and Settings. */
+/** One row: the channel, the others this session knows, who is in it, Call and Settings. */
 function header($: Api, els: PanelEls, channel: ChannelFile, channels: ChannelFile[], columns: number): RenderElement {
   const { Text } = els
   const id = channel.id
@@ -109,8 +110,10 @@ function header($: Api, els: PanelEls, channel: ChannelFile, channels: ChannelFi
       ? ` · paused${run.unsaved.has(id) ? ', not saved' : ''}${waiting ? `, ${waiting} waiting` : ''}`
       : ''
   const name = `#${channel.name}`
+  // A call is heard of, and so offered, only where the channel is received.
+  const call = usable && run.live.has(id) ? (run.calls.get(id)?.length ? 'Join call' : 'Call') : ''
   // Each button is drawn as `[ text ]`, with a space before it.
-  const taken = [...switches.map(s => s.text), 'Settings'].reduce((sum, text) => sum + measure(text) + 5, 0)
+  const taken = [...switches.map(s => s.text), ...(call ? [call] : []), 'Settings'].reduce((sum, text) => sum + measure(text) + 5, 0)
   const room = columns - measure(name) - measure(state) - taken - 3
   // Said by a relay that knows, and only while this session hears it.
   const here = run.live.get(id)?.down ? undefined : run.online.get(id)
@@ -127,6 +130,7 @@ function header($: Api, els: PanelEls, channel: ChannelFile, channels: ChannelFi
         }),
       ),
     ),
+    ...(call ? [button(els, `call:${id}`, call, () => withChannel($, id, c => startCall($, c)))] : []),
     button(els, 'to:settings', 'Settings', () =>
       pressed($, async () => {
         showSettings($)
@@ -152,6 +156,7 @@ function entry(
       dimColor: true,
       children: [`${timeOf(line.at)}  ${line.who ? `${named(line.who)} ` : ''}${line.text}`],
     })
+  if (line.kind === 'call') return callEntry($, els, channel, named, line)
   const who = `${named(line.from)}${line.by === 'claude' ? '’s Claude' : ''}`
   const title = `${who}  ${timeOf(line.at)}${line.mark ? ` · ${MARKS[line.mark]}` : ''}`
   // The mark Parley puts after a @ keeps it from reading as a file mention where Claude reads it. Drawn here it
@@ -183,6 +188,39 @@ function entry(
       ...(line.mark === 'failed' && line.by === 'person'
         ? [button(els, `again:${line.n}`, 'Send again', () => pressed($, () => sendAgain($, channel.id, line)))]
         : []),
+    ],
+  })
+}
+
+/** A call somebody started: while it is open, the way into it. */
+function callEntry(
+  $: Api,
+  els: PanelEls,
+  channel: ChannelFile,
+  named: (member: string) => string,
+  line: CallLine,
+): RenderElement {
+  const { Box, Text } = els
+  const id = channel.id
+  const open = run.calls.get(id)?.find(c => c.room === line.room)
+  // Only a session that receives the channel hears that a call is over.
+  const over = !open && run.live.has(id) ? ' · ended' : ''
+  const link = open && run.linkShown === line.room ? linkOf(channel, open, '') : null
+  return Box({
+    flexDirection: 'column',
+    children: [
+      Text({ children: [`${timeOf(line.at)}  ${named(line.from)} started a call${over}`] }),
+      ...(open
+        ? [
+            row(els, [
+              button(els, `join:${line.n}`, 'Join', () => withChannel($, id, c => joinCall($, c, line.room))),
+              button(els, `link:${line.n}`, 'Copy link', surface =>
+                withChannel($, id, c => copyCallLink($, c, line.room, surface)),
+              ),
+            ]),
+          ]
+        : []),
+      ...(link ? [Text({ children: [link] })] : []),
     ],
   })
 }

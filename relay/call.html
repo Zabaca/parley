@@ -1,0 +1,975 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<title>Parley call</title>
+<link rel="icon" href="data:,">
+<style nonce="__NONCE__">
+  :root { --bg: #14161a; --surface: #1d2026; --raised: #272b33; --line: #333843; --text: #e6e8eb; --dim: #9aa2ad; --accent: #8ab0f4; --warn: #e3b566; --danger: #b8525a; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; overflow-wrap: anywhere; }
+  p { margin: 0; }
+  button, select, input { font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; min-height: 42px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--dim); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #101318; font-weight: 600; }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .card { width: min(100% - 32px, 440px); margin: 24px auto; padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; gap: 14px; }
+  label { display: flex; flex-direction: column; gap: 4px; color: var(--dim); font-size: 13px; }
+  label > * { font-size: 15px; width: 100%; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .row > button { flex: 1; }
+  .note { color: var(--dim); font-size: 13px; border-left: 3px solid var(--line); padding-left: 10px; }
+  .warn { color: var(--warn); }
+  .preview { position: relative; aspect-ratio: 16 / 9; background: #0e1013; border-radius: 10px; overflow: hidden; display: grid; place-items: center; color: var(--dim); }
+  .preview video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .meter { height: 8px; background: #0e1013; border-radius: 4px; overflow: hidden; }
+  .meter div { height: 100%; width: 0; background: #7fcf9c; }
+
+  #room { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+  #room header { display: flex; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  #room-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #room-count { color: var(--dim); white-space: nowrap; }
+  #banners { display: flex; flex-direction: column; gap: 8px; padding: 0 12px; }
+  .banner { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--warn); border-radius: 10px; background: #2a2418; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .banner p { flex: 1 1 260px; overflow-wrap: anywhere; }
+  #tiles { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 10px; padding: 12px; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; align-content: start; align-content: safe center; justify-content: center; }
+  .tile { margin: 0; position: relative; aspect-ratio: 4 / 3; max-height: calc(100vh - 190px); width: 100%; justify-self: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; display: grid; place-items: center; }
+  .tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .tile.self video { transform: scaleX(-1); }
+  .tile.screen { grid-column: 1 / -1; order: -1; aspect-ratio: 16 / 9; }
+  .tile.screen video { object-fit: contain; background: #000; }
+  .avatar { width: 72px; height: 72px; border-radius: 50%; background: var(--raised); display: grid; place-items: center; font-size: 30px; color: var(--accent); }
+  .tile figcaption { position: absolute; left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 3px 9px; border-radius: 7px; background: rgba(10, 11, 14, .78); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile .status { position: absolute; top: 8px; left: 8px; right: 8px; text-align: center; color: var(--warn); font-size: 13px; text-shadow: 0 1px 2px #000; }
+  #bar { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--surface); }
+
+  @media (min-width: 760px) {
+    #tiles { padding: 18px; gap: 14px; }
+    #tiles[data-count="1"] { grid-template-columns: minmax(0, 860px); }
+    #tiles[data-count="2"] { grid-template-columns: repeat(2, minmax(0, 640px)); }
+    #tiles[data-count="3"], #tiles[data-count="4"] { grid-template-columns: repeat(2, minmax(0, 560px)); }
+    #tiles[data-count="3"] .tile:not(.screen), #tiles[data-count="4"] .tile:not(.screen) { max-height: calc((100vh - 200px) / 2); }
+    #tiles.sharing { grid-template-columns: repeat(4, minmax(0, 260px)); }
+    #tiles.sharing .tile.screen { max-height: calc(100vh - 360px); }
+  }
+  @media (max-width: 759px) {
+    #tiles[data-count="3"], #tiles[data-count="4"], #tiles.sharing { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #tiles[data-count="3"] .tile:not(.screen), #tiles[data-count="4"] .tile:not(.screen), #tiles.sharing .tile:not(.screen) { aspect-ratio: 3 / 4; }
+    #tiles[data-count="2"]:not(.sharing) .tile { max-height: 30vh; }
+    #bar > button { flex: 1 1 0; min-width: 0; padding-left: 8px; padding-right: 8px; }
+    .avatar { width: 52px; height: 52px; font-size: 22px; }
+  }
+</style>
+</head>
+<body>
+<noscript><p class="card">The call page needs JavaScript.</p></noscript>
+
+<main id="stop" class="card" hidden>
+  <h1 id="stop-title"></h1>
+  <p id="stop-text"></p>
+  <button id="stop-again" class="primary" hidden></button>
+</main>
+
+<main id="lobby" class="card" hidden>
+  <h1 id="lobby-title">Join the call</h1>
+  <div class="preview">
+    <span>Camera is off</span>
+    <video id="preview" autoplay muted playsinline hidden></video>
+  </div>
+  <div class="meter" title="Microphone level"><div id="level"></div></div>
+  <p id="media-problem" class="warn" role="alert" hidden></p>
+  <label>Your name<input id="name" maxlength="24" autocomplete="nickname"></label>
+  <label id="mic-label" hidden>Microphone<select id="mic-pick"></select></label>
+  <label id="cam-label" hidden>Camera<select id="cam-pick"></select></label>
+  <div class="row">
+    <button id="lobby-cam" type="button">Turn camera on</button>
+    <button id="lobby-retry" type="button" hidden>Try the microphone again</button>
+  </div>
+  <p class="note">This is a direct call: the people on it can see each other's internet address.</p>
+  <button id="join" type="button" class="primary">Join</button>
+</main>
+
+<section id="room" hidden>
+  <header><span id="room-title">Call</span><span id="room-count"></span></header>
+  <div id="banners" role="status" aria-live="polite"></div>
+  <div id="tiles"></div>
+  <nav id="bar">
+    <button id="mute" type="button">Mute</button>
+    <button id="cam" type="button">Camera</button>
+    <button id="share" type="button">Share screen</button>
+    <button id="leave" type="button" class="danger">Leave</button>
+  </nav>
+</section>
+
+<script nonce="__NONCE__">
+(() => {
+  'use strict'
+
+  const STUN = 'stun:stun.cloudflare.com:3478'
+  /** The relay closes a socket it has not heard from in 150 seconds; this is well inside it. */
+  const PING_MS = 10_000
+  const SILENT_MS = 8_000
+  /** A connection not made in this long is said to have failed. It goes on being tried. */
+  const CONNECT_MS = 20_000
+  /** How long one the relay lost keeps their place here while their connection does not work. */
+  const AWAY_MS = 20_000
+  /** What each of the three senders may take, in bits a second: each person sends to each other one. */
+  const BITRATES = [undefined, 600_000, 2_000_000]
+  const PEOPLE = 4
+
+  const el = id => document.getElementById(id)
+  const make = (tag, className, text) => {
+    const node = document.createElement(tag)
+    if (className) node.className = className
+    // Names are other people's words: only ever text.
+    if (text !== undefined) node.textContent = text
+    return node
+  }
+
+  const b64 = bytes => {
+    let text = ''
+    for (const byte of bytes) text += String.fromCharCode(byte)
+    return btoa(text).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')
+  }
+  const unb64 = text => Uint8Array.from(atob(text.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0))
+  const randomId = size => b64(crypto.getRandomValues(new Uint8Array(size)))
+  const plain = text => Array.from(String(text ?? '').replace(/[\p{Cc}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/gu, '').trim()).slice(0, 32).join('')
+
+  // ---- the link ----
+
+  /**
+   * The room, its secret and the key are in the fragment, which is never sent to a server. It leaves the address bar
+   * at once, and stays with this tab's history entry so that a reload still works.
+   */
+  function readLink() {
+    const text = location.hash.slice(1) || history.state?.call || ''
+    const [room = '', secret = '', key = '', name = '', channel = ''] = text.split('.')
+    if (!/^[A-Za-z0-9_-]{22}$/.test(room) || !/^[A-Za-z0-9_-]{16}$/.test(secret) || !/^[A-Za-z0-9_-]{43}$/.test(key)) return null
+    history.replaceState({ call: text }, '', location.pathname)
+    const word = part => {
+      try {
+        return plain(new TextDecoder().decode(unb64(part)))
+      } catch {
+        return ''
+      }
+    }
+    return { room, secret, key, name: word(name), channel: word(channel) }
+  }
+
+  // ---- state ----
+
+  /** This tab, to the relay: an id the others know it by, and what proves a reconnect is the same one. */
+  const me = { peer: randomId(9), resume: randomId(16), name: '' }
+  let link = null
+  let cryptoKey = null
+  let mic = null
+  let camera = null
+  let screen = null
+  let muted = false
+  /** The person pressed Join, and has not left. */
+  let onCall = false
+  /** The page has left, or the call has ended for it: only a reload starts again. */
+  let over = false
+  let socket = null
+  let retry = 0
+  let wait = 1000
+  /** The others, by page id. */
+  const peers = new Map()
+  /** Who the relay says is on the call. */
+  let present = new Set()
+  /** What arrives and what leaves, each kept in order. */
+  let inbox = Promise.resolve()
+  let outbox = Promise.resolve()
+  /** Banners that are not about one person. */
+  const notes = new Map()
+
+  // ---- screens ----
+
+  function show(id) {
+    for (const name of ['stop', 'lobby', 'room']) el(name).hidden = name !== id
+  }
+
+  function stop(title, text, again) {
+    over = true
+    leaveRoom()
+    stopMedia()
+    el('stop-title').textContent = title
+    el('stop-text').textContent = text
+    el('stop-again').hidden = !again
+    el('stop-again').textContent = again ?? ''
+    show('stop')
+  }
+
+  // ---- microphone and camera ----
+
+  const why = (error, what) => {
+    if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError')
+      return `The browser was not allowed to use your ${what}. Allow it for this page, then try again. You can also join without it.`
+    if (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError')
+      return `No ${what} was found. You can still join, and see and hear the others.`
+    if (error?.name === 'NotReadableError') return `Your ${what} could not be opened. Another program may be using it.`
+    return `Your ${what} could not be opened.`
+  }
+
+  function problem(text) {
+    el('media-problem').textContent = text
+    el('media-problem').hidden = !text
+    if (text && onCall) say('media', text)
+    else unsay('media')
+  }
+
+  /**
+   * The first track of what the browser gave. A permission can be answered long after it was asked: where the page has
+   * left or ended since, everything is switched off at once, as nothing later would, and there is no track.
+   */
+  function taken(stream) {
+    if (!over) return stream.getTracks()[0]
+    for (const track of stream.getTracks()) track.stop()
+    return null
+  }
+
+  async function startMic(deviceId) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+      })
+      const track = taken(stream)
+      if (!track) return
+      mic?.stop()
+      mic = track
+      // A microphone that is unplugged: the one the computer falls back to takes over.
+      mic.onended = () => {
+        mic = null
+        apply()
+        startMic()
+      }
+      problem('')
+    } catch (error) {
+      problem(why(error, 'microphone'))
+    }
+    el('lobby-retry').hidden = !!mic
+    meter()
+    await apply()
+    await devices()
+  }
+
+  async function startCamera(deviceId) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 360 }, frameRate: { ideal: 24 }, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+      })
+      const track = taken(stream)
+      if (!track) return
+      camera?.stop()
+      camera = track
+      camera.onended = () => {
+        camera = null
+        apply()
+      }
+      problem('')
+    } catch (error) {
+      problem(why(error, 'camera'))
+    }
+    await apply()
+    await devices()
+  }
+
+  function stopCamera() {
+    camera?.stop()
+    camera = null
+    apply()
+  }
+
+  function stopMedia() {
+    for (const track of [mic, camera, screen]) {
+      if (!track) continue
+      track.onended = null
+      track.stop()
+    }
+    mic = camera = screen = null
+    meter()
+  }
+
+  async function devices() {
+    let list = []
+    try {
+      list = await navigator.mediaDevices.enumerateDevices()
+    } catch {}
+    for (const [kind, pick, label, word, current] of [
+      ['audioinput', 'mic-pick', 'mic-label', 'Microphone', mic],
+      ['videoinput', 'cam-pick', 'cam-label', 'Camera', camera],
+    ]) {
+      // Before permission a browser names none of them.
+      const found = list.filter(d => d.kind === kind && d.deviceId)
+      el(label).hidden = !found.length
+      const chosen = current?.getSettings().deviceId ?? el(pick).value
+      el(pick).replaceChildren(
+        ...found.map((device, i) => {
+          const option = make('option', '', device.label || `${word} ${i + 1}`)
+          option.value = device.deviceId
+          option.selected = device.deviceId === chosen
+          return option
+        }),
+      )
+    }
+  }
+
+  let audio = null
+  let analyser = null
+  let source = null
+
+  /** The level of the microphone, in the lobby: that it hears is shown before anyone has to. */
+  function meter() {
+    source?.disconnect()
+    analyser = source = null
+    if (!mic || onCall) return
+    try {
+      audio ??= new AudioContext()
+      analyser = audio.createAnalyser()
+      analyser.fftSize = 512
+      source = audio.createMediaStreamSource(new MediaStream([mic]))
+      source.connect(analyser)
+      audio.resume().catch(() => {})
+    } catch {}
+  }
+
+  function drawLevel() {
+    let level = 0
+    if (analyser && !el('lobby').hidden) {
+      const data = new Float32Array(analyser.fftSize)
+      analyser.getFloatTimeDomainData(data)
+      level = Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length)
+    }
+    el('level').style.width = `${Math.min(100, level * 500)}%`
+    requestAnimationFrame(drawLevel)
+  }
+
+  // ---- what this person sends ----
+
+  const tracks = () => [mic, camera, screen]
+
+  async function fill(peer) {
+    if (!peer.senders) return
+    await Promise.all(
+      peer.senders.map(async (sender, i) => {
+        try {
+          await sender.replaceTrack(tracks()[i])
+          const parameters = sender.getParameters()
+          if (BITRATES[i] && parameters.encodings?.length) {
+            parameters.encodings[0].maxBitrate = BITRATES[i]
+            await sender.setParameters(parameters)
+          }
+        } catch {}
+      }),
+    )
+  }
+
+  /** After any change to what is sent: each connection takes it without being made again. */
+  async function apply() {
+    if (mic) mic.enabled = !muted
+    render()
+    sendState()
+    await Promise.all([...peers.values()].map(fill))
+  }
+
+  const mine = () => ({ t: 'state', name: me.name, muted: muted || !mic, camera: !!camera, screen: !!screen })
+
+  function sendState(to) {
+    if (!onCall) return
+    for (const peer of to ? [to] : peers.values()) signal(peer, mine())
+  }
+
+  // ---- sealed signalling ----
+  // The relay hands these on and cannot read or make one: the key never reaches it. Each is bound to the room and to
+  // who it is from and for.
+
+  const bound = (from, to) => new TextEncoder().encode(`parley-call|${link.room}|${from}|${to}`)
+
+  async function seal(data, to) {
+    const iv = crypto.getRandomValues(new Uint8Array(12))
+    const sealed = new Uint8Array(
+      await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: bound(me.peer, to) }, cryptoKey, new TextEncoder().encode(JSON.stringify(data))),
+    )
+    const out = new Uint8Array(12 + sealed.length)
+    out.set(iv)
+    out.set(sealed, 12)
+    return b64(out)
+  }
+
+  async function unseal(body, from) {
+    try {
+      const bytes = unb64(body)
+      const data = await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: bytes.subarray(0, 12), additionalData: bound(from, me.peer) },
+        cryptoKey,
+        bytes.subarray(12),
+      )
+      return JSON.parse(new TextDecoder().decode(data))
+    } catch {
+      return null
+    }
+  }
+
+  function signal(peer, data) {
+    outbox = outbox
+      .then(async () => {
+        const sealed = await seal(data, peer.id)
+        if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'signal', to: peer.id, data: sealed }))
+      })
+      .catch(() => {})
+  }
+
+  // ---- the socket to the room ----
+
+  function connect() {
+    clearTimeout(retry)
+    if (!onCall) return
+    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/v1/calls/${link.room}/socket`)
+    socket = ws
+    let pinger = 0
+    let asked = 0
+    let heard = 0
+    const opening = setTimeout(() => lost(ws), 15_000)
+    ws.onopen = () => {
+      clearTimeout(opening)
+      heard = Date.now()
+      ws.send(JSON.stringify({ type: 'join', secret: link.secret, peer: me.peer, resume: me.resume }))
+      pinger = setInterval(() => {
+        if (ws.readyState !== WebSocket.OPEN) return
+        asked = Date.now()
+        ws.send('ping')
+        // Looked at a little later, not at the next ping: a tab in the background has its long timers slowed.
+        setTimeout(() => {
+          if (socket === ws && heard < asked) lost(ws)
+        }, SILENT_MS)
+      }, PING_MS)
+      ws.stopPings = () => clearInterval(pinger)
+    }
+    ws.onmessage = event => {
+      if (socket !== ws) return
+      heard = Date.now()
+      if (event.data === 'pong') return
+      let frame
+      try {
+        frame = JSON.parse(event.data)
+      } catch {
+        return
+      }
+      inbox = inbox.then(() => onFrame(frame)).catch(() => {})
+    }
+    ws.onclose = event => {
+      clearTimeout(opening)
+      clearInterval(pinger)
+      if (socket !== ws) return
+      socket = null
+      closed(event.code)
+    }
+  }
+
+  /** A socket that no longer carries anything is given up, without waiting for it to say so. */
+  function lost(ws) {
+    if (socket !== ws) return
+    socket = null
+    ws.stopPings?.()
+    ws.close()
+    closed(1006)
+  }
+
+  function closed(code) {
+    if (!onCall) return
+    if (code === 4004) return stop('This call has ended', 'Press Call in Parley to start a new one.')
+    if (code === 4003) return stop('This link does not work', 'Press Join on the call in your Parley chat to get a working one.')
+    if (code === 4009) return stop('This call is full', `A call holds ${PEOPLE} people. Try again when someone has left.`, 'Try again')
+    // Audio and video go between the computers, so a call that is connected goes on meanwhile.
+    say('server', 'The connection to the call’s server was lost. Trying again…')
+    retry = setTimeout(connect, wait)
+    wait = Math.min(wait * 2, 10_000)
+  }
+
+  async function onFrame(frame) {
+    if (!onCall) return
+    if (frame.type === 'joined') {
+      wait = 1000
+      unsay('server')
+      present = new Set(frame.peers)
+      for (const peer of peers.values()) if (!present.has(peer.id)) away(peer)
+      for (const id of present) meet(id)
+      render()
+    }
+    if (frame.type === 'peer') {
+      present.add(frame.peer)
+      meet(frame.peer)
+    }
+    if (frame.type === 'left') {
+      present.delete(frame.peer)
+      const peer = peers.get(frame.peer)
+      if (!peer) return
+      if (frame.gone) forget(peer)
+      else away(peer)
+    }
+    if (frame.type === 'signal') {
+      const data = await unseal(frame.data, frame.from)
+      // One that does not open was not written by anyone who has the link.
+      if (!data || !onCall) return
+      present.add(frame.from)
+      await onSignal(peers.get(frame.from) ?? makePeer(frame.from), data)
+    }
+  }
+
+  // ---- the connections ----
+
+  /** Someone the relay says is here: known, told how this person stands, and connected to if not yet. */
+  function meet(id) {
+    const peer = peers.get(id) ?? makePeer(id)
+    clearTimeout(peer.awayTimer)
+    peer.away = false
+    sendState(peer)
+    if (peer.offerer && peer.pc.connectionState !== 'connected') offer(peer)
+    render()
+  }
+
+  function makePeer(id) {
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: STUN }] })
+    const peer = {
+      id,
+      pc,
+      // Of two, one offers and the other answers, decided by their ids so that both know which.
+      offerer: me.peer < id,
+      name: '',
+      muted: false,
+      camera: false,
+      screen: false,
+      away: false,
+      unreachable: false,
+      connected: false,
+      /** It has been connected at some time: what parts the two now is not that their networks never met. */
+      reached: false,
+      restarts: 0,
+      senders: null,
+      /** The number of the last offer, which its answer names. */
+      offered: 0,
+      candidates: [],
+      received: [],
+      chain: Promise.resolve(),
+    }
+    peers.set(id, peer)
+    pc.onicecandidate = event => {
+      if (event.candidate) signal(peer, { t: 'ice', candidate: event.candidate.toJSON() })
+    }
+    pc.ontrack = event => {
+      peer.received[pc.getTransceivers().indexOf(event.transceiver)] = event.track
+      render()
+    }
+    pc.onconnectionstatechange = () => changed(peer)
+    if (peer.offerer) {
+      // Always the same three, in this order: audio, camera, screen. Turning one on later needs nothing negotiated.
+      for (const kind of ['audio', 'video', 'video']) pc.addTransceiver(kind, { direction: 'sendrecv' })
+      peer.senders = pc.getTransceivers().map(t => t.sender)
+      fill(peer)
+    }
+    peer.connectTimer = setTimeout(() => {
+      if (!peer.connected) failed(peer)
+    }, CONNECT_MS)
+    return peer
+  }
+
+  /** One negotiation step at a time for each connection. */
+  function offer(peer) {
+    peer.chain = peer.chain
+      .then(async () => {
+        if (peers.get(peer.id) !== peer) return
+        const again = !!peer.pc.localDescription
+        await peer.pc.setLocalDescription(await peer.pc.createOffer({ iceRestart: again }))
+        signal(peer, { t: 'offer', n: ++peer.offered, sdp: peer.pc.localDescription.sdp })
+      })
+      .catch(() => {})
+    return peer.chain
+  }
+
+  async function onSignal(peer, data) {
+    const pc = peer.pc
+    if (data.t === 'state') {
+      peer.name = plain(data.name)
+      peer.muted = data.muted === true
+      peer.camera = data.camera === true
+      peer.screen = data.screen === true
+      return render()
+    }
+    if (data.t === 'restart' && peer.offerer) return offer(peer)
+    peer.chain = peer.chain
+      .then(async () => {
+        if (peers.get(peer.id) !== peer) return
+        if (data.t === 'offer' && !peer.offerer) {
+          await pc.setRemoteDescription({ type: 'offer', sdp: data.sdp })
+          if (!peer.senders) {
+            for (const transceiver of pc.getTransceivers()) transceiver.direction = 'sendrecv'
+            peer.senders = pc.getTransceivers().map(t => t.sender)
+          }
+          await fill(peer)
+          await pc.setLocalDescription(await pc.createAnswer())
+          signal(peer, { t: 'answer', n: data.n, sdp: pc.localDescription.sdp })
+          sendState(peer)
+        } else if (data.t === 'answer' && peer.offerer && data.n === peer.offered && pc.signalingState === 'have-local-offer') {
+          await pc.setRemoteDescription({ type: 'answer', sdp: data.sdp })
+        } else if (data.t === 'ice') {
+          if (pc.remoteDescription) await pc.addIceCandidate(data.candidate)
+          else peer.candidates.push(data.candidate)
+          return
+        } else return
+        for (const candidate of peer.candidates.splice(0)) await pc.addIceCandidate(candidate).catch(() => {})
+      })
+      .catch(() => {})
+    await peer.chain
+  }
+
+  function again(peer) {
+    if (peer.offerer) offer(peer)
+    else signal(peer, { t: 'restart' })
+  }
+
+  function changed(peer) {
+    if (peers.get(peer.id) !== peer) return
+    const state = peer.pc.connectionState
+    clearTimeout(peer.dropTimer)
+    if (state === 'connected') {
+      clearTimeout(peer.connectTimer)
+      peer.connected = true
+      peer.reached = true
+      peer.unreachable = false
+      peer.restarts = 0
+      sendState(peer)
+    }
+    if (state === 'disconnected') {
+      peer.connected = false
+      // A short loss mends itself. A longer one, as when a network changes, takes a new round.
+      peer.dropTimer = setTimeout(() => {
+        if (peer.pc.connectionState === 'disconnected') again(peer)
+      }, 4000)
+      if (peer.away) away(peer)
+    }
+    if (state === 'failed') {
+      peer.connected = false
+      return failed(peer)
+    }
+    render()
+  }
+
+  function failed(peer) {
+    // One the relay no longer has went away: that is not a network that cannot be crossed.
+    if (!present.has(peer.id)) return forget(peer)
+    peer.unreachable = true
+    if (peer.restarts < 1) {
+      peer.restarts++
+      again(peer)
+    }
+    render()
+  }
+
+  /** The relay lost them, without a goodbye. A connection that works is left alone. */
+  function away(peer) {
+    peer.away = true
+    clearTimeout(peer.awayTimer)
+    peer.awayTimer = setTimeout(() => {
+      if (!present.has(peer.id) && peer.pc.connectionState !== 'connected') forget(peer)
+    }, AWAY_MS)
+    render()
+  }
+
+  function forget(peer) {
+    clearTimeout(peer.connectTimer)
+    clearTimeout(peer.dropTimer)
+    clearTimeout(peer.awayTimer)
+    peers.delete(peer.id)
+    peer.pc.close()
+    peer.tile?.remove()
+    peer.screenTile?.remove()
+    peer.audio?.remove()
+    render()
+  }
+
+  // ---- drawing ----
+
+  function makeTile(className) {
+    const tile = make('figure', `tile ${className}`)
+    const avatar = make('div', 'avatar')
+    const video = make('video')
+    video.autoplay = true
+    video.muted = true
+    video.playsInline = true
+    video.hidden = true
+    const status = make('div', 'status')
+    const caption = make('figcaption')
+    tile.append(avatar, video, status, caption)
+    el('tiles').append(tile)
+    return Object.assign(tile, { avatar, video, status, caption })
+  }
+
+  function picture(video, track) {
+    const shown = video.srcObject?.getTracks()[0]
+    if (shown !== (track ?? undefined)) video.srcObject = track ? new MediaStream([track]) : null
+    video.hidden = !track
+    if (track) video.play().catch(() => {})
+  }
+
+  function paint(tile, { name, caption, track, status }) {
+    tile.avatar.textContent = (Array.from(name)[0] ?? '?').toUpperCase()
+    tile.caption.textContent = caption
+    tile.status.textContent = status
+    picture(tile.video, track)
+  }
+
+  let selfTile = null
+
+  function hear(peer) {
+    const track = peer.received[0]
+    if (!track) return
+    if (!peer.audio) {
+      peer.audio = make('audio')
+      peer.audio.autoplay = true
+      document.body.append(peer.audio)
+    }
+    if (peer.audio.srcObject?.getTracks()[0] === track) return
+    peer.audio.srcObject = new MediaStream([track])
+    peer.audio.play().catch(() => say('sound', 'The browser is holding the sound back.', 'Turn sound on', unmuteAll))
+  }
+
+  function unmuteAll() {
+    unsay('sound')
+    for (const peer of peers.values()) peer.audio?.play().catch(() => {})
+  }
+
+  const nameOf = peer => peer.name || 'someone'
+
+  function render() {
+    el('mute').textContent = !mic ? 'Mic off' : muted ? 'Unmute' : 'Mute'
+    el('mute').setAttribute('aria-pressed', String(!!mic && muted))
+    el('cam').textContent = camera ? 'Camera off' : 'Camera on'
+    el('cam').setAttribute('aria-pressed', String(!!camera))
+    el('share').textContent = screen ? 'Stop sharing' : 'Share screen'
+    el('share').setAttribute('aria-pressed', String(!!screen))
+    el('lobby-cam').textContent = camera ? 'Turn camera off' : 'Turn camera on'
+    picture(el('preview'), onCall ? null : camera)
+    if (!onCall) return
+
+    selfTile ??= makeTile('self')
+    const self = `${me.name} (you)${muted || !mic ? ' · muted' : ''}`
+    paint(selfTile, { name: me.name, caption: self, track: camera, status: '' })
+    // Said, and not drawn back to its sharer, who may be sharing this very window.
+    if (screen) notes.set('sharing', { text: 'You are sharing your screen.', action: 'Stop sharing', run: share })
+    else notes.delete('sharing')
+
+    for (const peer of peers.values()) {
+      peer.tile ??= makeTile('other')
+      peer.tile.dataset.peer = peer.id
+      const state = peer.pc.connectionState
+      const status = peer.unreachable
+        ? 'Not connected'
+        : state === 'connected'
+          ? peer.away
+            ? 'Reconnecting…'
+            : ''
+          : peer.connected || state === 'disconnected'
+            ? 'Reconnecting…'
+            : 'Connecting…'
+      paint(peer.tile, {
+        name: nameOf(peer),
+        caption: `${nameOf(peer)}${peer.muted ? ' · muted' : ''}`,
+        track: peer.camera ? peer.received[1] : null,
+        status,
+      })
+      if (peer.screen && peer.received[2]) {
+        peer.screenTile ??= makeTile('screen')
+        paint(peer.screenTile, { name: nameOf(peer), caption: `${nameOf(peer)}’s screen`, track: peer.received[2], status })
+      } else {
+        peer.screenTile?.remove()
+        peer.screenTile = null
+      }
+      hear(peer)
+    }
+
+    const tiles = el('tiles')
+    tiles.dataset.count = String(1 + peers.size)
+    tiles.classList.toggle('sharing', !!tiles.querySelector('.tile.screen'))
+    el('room-count').textContent = peers.size ? `${1 + peers.size} of ${PEOPLE} here` : 'Only you so far'
+    banners()
+  }
+
+  function say(id, text, action, run) {
+    notes.set(id, { text, action, run })
+    banners()
+  }
+
+  function unsay(id) {
+    if (notes.delete(id)) banners()
+  }
+
+  let drawn = ''
+
+  const listed = names => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0])
+
+  function banners() {
+    const all = [...notes.values()]
+    const out = [...peers.values()].filter(p => p.unreachable)
+    for (const [some, says] of [
+      [
+        out.filter(p => !p.reached),
+        who =>
+          `Could not reach ${who} directly. Your networks do not allow a direct connection, and Parley has no relay for audio or video. Another network may work, such as a phone’s hotspot.`,
+      ],
+      [out.filter(p => p.reached), who => `The connection to ${who} was lost. A computer may have gone to sleep, or a network may have changed.`],
+    ]) {
+      if (!some.length) continue
+      all.push({
+        text: says(listed(some.map(nameOf))),
+        action: 'Try again',
+        run: () => {
+          for (const peer of some) again(peer)
+        },
+      })
+    }
+    // Drawn anew only where it reads differently, so that a button is not replaced under a finger.
+    const reads = all.map(n => `${n.text}|${n.action ?? ''}`).join('\n')
+    if (reads === drawn) return
+    drawn = reads
+    el('banners').replaceChildren(
+      ...all.map(n => {
+        const banner = make('div', 'banner')
+        banner.append(make('p', '', n.text))
+        if (n.action) {
+          const button = make('button', '', n.action)
+          button.type = 'button'
+          button.onclick = n.run
+          banner.append(button)
+        }
+        return banner
+      }),
+    )
+  }
+
+  // ---- joining and leaving ----
+
+  function join() {
+    if (onCall) return
+    me.name = plain(el('name').value) || 'guest'
+    onCall = true
+    meter()
+    // Inside the press, so that the browser lets the others be heard.
+    audio?.resume().catch(() => {})
+    show('room')
+    problem(el('media-problem').textContent)
+    render()
+    connect()
+  }
+
+  function leaveRoom() {
+    onCall = false
+    clearTimeout(retry)
+    if (socket) {
+      if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'leave' }))
+      socket.stopPings?.()
+      socket.close()
+      socket = null
+    }
+    for (const peer of [...peers.values()]) forget(peer)
+    selfTile?.remove()
+    selfTile = null
+    notes.clear()
+    drawn = ''
+    el('banners').replaceChildren()
+  }
+
+  async function share() {
+    if (screen) {
+      screen.onended = null
+      screen.stop()
+      screen = null
+      return apply()
+    }
+    try {
+      const track = taken(await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { max: 15 } }, audio: false }))
+      if (!track) return
+      // The button pressed twice while the browser was asking: the earlier choice is not left running.
+      screen?.stop()
+      screen = track
+      screen.contentHint = 'detail'
+      // Stopped from the browser's own bar.
+      screen.onended = () => {
+        screen = null
+        apply()
+      }
+      unsay('share')
+      await apply()
+    } catch (error) {
+      // Closing the browser's picker is no problem to report.
+      if (error?.name !== 'NotAllowedError' && error?.name !== 'AbortError') say('share', 'The screen could not be shared.')
+    }
+  }
+
+  // ---- start ----
+
+  async function start() {
+    addEventListener('hashchange', () => {
+      if (location.hash.length > 1) location.reload()
+    })
+    link = readLink()
+    if (!link) return stop('This page opens from a call link', 'Press Call, or Join on a call, in your Parley chat.')
+    if (!window.isSecureContext || !navigator.mediaDevices || !window.RTCPeerConnection)
+      return stop('This browser cannot hold the call', 'Open the link in a current Chrome, Safari, Firefox or Edge.')
+    cryptoKey = await crypto.subtle.importKey('raw', unb64(link.key), 'AES-GCM', false, ['encrypt', 'decrypt'])
+    const title = link.channel ? `Call in #${link.channel}` : 'Call'
+    document.title = `${title} · Parley`
+    el('lobby-title').textContent = link.channel ? `Join the call in #${link.channel}` : 'Join the call'
+    el('room-title').textContent = title
+    el('name').value = link.name.slice(0, 24)
+
+    el('join').onclick = join
+    el('lobby-retry').onclick = () => startMic()
+    el('lobby-cam').onclick = () => (camera ? stopCamera() : startCamera(el('cam-pick').value))
+    el('mic-pick').onchange = () => startMic(el('mic-pick').value)
+    el('cam-pick').onchange = () => {
+      if (camera) startCamera(el('cam-pick').value)
+    }
+    el('mute').onclick = () => {
+      if (!mic) return startMic()
+      muted = !muted
+      apply()
+    }
+    el('cam').onclick = () => (camera ? stopCamera() : startCamera(el('cam-pick').value))
+    el('share').onclick = share
+    el('share').hidden = !navigator.mediaDevices.getDisplayMedia
+    el('leave').onclick = () => stop('You left the call', 'You can close this tab.', 'Join again')
+    el('stop-again').onclick = () => location.reload()
+    addEventListener('online', () => {
+      if (!onCall) return
+      wait = 1000
+      if (!socket) connect()
+      for (const peer of peers.values()) if (peer.pc.connectionState !== 'connected') again(peer)
+    })
+    addEventListener('pagehide', () => {
+      if (onCall && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'leave' }))
+    })
+    // Back from a page the browser kept: the call is not in it any more.
+    addEventListener('pageshow', event => {
+      if (event.persisted) location.reload()
+    })
+    navigator.mediaDevices.addEventListener?.('devicechange', devices)
+
+    show('lobby')
+    requestAnimationFrame(drawLevel)
+    await startMic()
+  }
+
+  start()
+})()
+</script>
+</body>
+</html>

@@ -12,6 +12,16 @@
   // poll (no Bun) makes 12 a minute for each channel, so this leaves room for dozens of sessions behind one address.
   // The namespace_id is a number of your choosing that no other rate limit in your account uses.
   "ratelimits": [{ "name": "REQUEST_LIMIT", "namespace_id": "8301", "simple": { "limit": 600, "period": 60 } }],
-  "durable_objects": { "bindings": [{ "name": "CHANNEL", "class_name": "Channel" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Channel"] }]
+  // One Channel per channel, one Call per call that is on.
+  "durable_objects": {
+    "bindings": [
+      { "name": "CHANNEL", "class_name": "Channel" },
+      { "name": "CALL", "class_name": "Call" }
+    ]
+  },
+  // Only ever added to: a tag that has been deployed is never changed.
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["Channel"] },
+    { "tag": "v2", "new_sqlite_classes": ["Call"] }
+  ]
 }

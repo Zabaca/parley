@@ -7,6 +7,7 @@
     "dev": "wrangler dev --var PARLEY_CREATE_KEY:dev-create-key --var PARLEY_ID_KEY:dev-id-key",
     "test": "bun test ./test && bun run test:mod",
     "test:mod": "here=\"$PWD\" && cd \"$(mktemp -d)\" && claude plugin test \"$here/plugin\"",
+    "test:browser": "bun test/browser/call.ts",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p plugin && tsc --noEmit -p packages/infra",
     "validate": "claude plugin validate . && claude plugin validate plugin"
   },
@@ -15,6 +16,7 @@
     "@parley/infra": "workspace:*",
     "@types/bun": "^1.3.14",
     "@zabaca/zbc": "0.36.0",
+    "playwright-core": "1.57.0",
     "typescript": "^5.9.0",
     "wrangler": "4.176.2"
   }

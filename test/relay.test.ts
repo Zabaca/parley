@@ -33,6 +33,13 @@ describe('the relay', () => {
       stored: 500,
       sockets: 3,
       ttlMs: 7 * 86_400_000,
+      calls: 3,
+      callBody: 1024,
+      people: 4,
+      callIdleMs: 5 * 60_000,
+      callMaxMs: 12 * 3_600_000,
+      signalsPerMinute: 600,
+      signal: 32_000,
     })
   })
 
@@ -239,6 +246,17 @@ describe('the relay', () => {
     expect((await post(relay, bob, message(7))).data).toEqual({ error: 'rate_limited' })
     // Another member has their own minute.
     expect((await post(relay, creator, message(8))).status).toBe(200)
+  })
+
+  test('starting a call counts as a message of the one who starts it', async () => {
+    const creator = await createChannel(relay)
+    const bob = await addPerson(relay, creator)
+    const start = () =>
+      call(relay, 'POST', path(creator.channelId, 'calls'), bob.token, { hash: 'a'.repeat(64), body: 'sealed' })
+    for (let i = 0; i < 5; i++) expect((await post(relay, bob, message(i))).status).toBe(200)
+    expect((await start()).status).toBe(200)
+    expect((await post(relay, bob, message(6))).data).toEqual({ error: 'rate_limited' })
+    expect((await start()).data).toEqual({ error: 'rate_limited' })
   })
 
   test('an oversized message is refused', async () => {
