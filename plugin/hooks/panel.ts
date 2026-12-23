@@ -20,7 +20,7 @@ import {
   use,
   where,
 } from './commands'
-import { drawnName, measure, wrapRows } from './core'
+import { copiedSaid, drawnName, measure, wrapRows } from './core'
 import { channelPath, isCurrent, listChannels, replyCheckOn, type ChannelFile } from './files'
 import { isPaused, pause, resume, shownAs } from './live'
 import { run, type Line, type MessageLine } from './state'
@@ -213,16 +213,20 @@ function copyButton($: Api, els: PanelEls, id: string): RenderElement {
 /**
  * The head of the chat for its creator while nobody else is in the channel: the code to give out. Four rows in 80
  * columns, which is what a panel above the prompt has for the chat in 24 lines: following the newest would take a
- * taller one's code out of sight.
+ * taller one's code out of sight. For the same reason Copy's answer goes beside its button.
  */
-function invite($: Api, els: PanelEls, channel: ChannelFile): RenderElement | null {
+function invite($: Api, els: PanelEls, channel: ChannelFile, copied: boolean): RenderElement | null {
   const code = codeOf(channel)
   if (!channel.creator || channel.gone || !isCurrent(channel) || !code || others(channel).length) return null
   const { Box, Text } = els
   return Box({
     flexDirection: 'column',
     children: [
-      row(els, [Text({ children: [CODE_FOR] }), copyButton($, els, channel.id)]),
+      row(els, [
+        Text({ children: [CODE_FOR] }),
+        copyButton($, els, channel.id),
+        ...(copied ? [Text({ children: ['Copied.'] })] : []),
+      ]),
       Text({ children: [code] }),
       Text({ dimColor: true, children: [CODE_WARNING] }),
     ],
@@ -230,12 +234,11 @@ function invite($: Api, els: PanelEls, channel: ChannelFile): RenderElement | nu
 }
 
 /** The box, with the brake beside it: they stay put under the chat. */
-function foot($: Api, els: PanelEls, channel: ChannelFile, seat: Seat, warned: boolean): RenderElement[] {
+function foot($: Api, els: PanelEls, channel: ChannelFile, seat: Seat, said: string): RenderElement[] {
   const { Box, Text, Input } = els
   const id = channel.id
   const usable = !channel.gone && isCurrent(channel)
   const out: RenderElement[] = []
-  const said = saidUnder(id, warned)
   if (said) out.push(Text({ children: [said] }))
   if (!usable) out.push(Text({ children: [`#${channel.name}: ${where(channel)}. Leave is in Settings.`] }))
   else {
@@ -312,7 +315,9 @@ async function chat(
     names.set(member, known)
     return known
   }
-  const head = invite($, els, channel)
+  const copied = run.said.startsWith(copiedSaid(channel.name))
+  const head = invite($, els, channel, copied)
+  const said = head && copied ? '' : saidUnder(id, !!head)
   const history = run.history.get(id) ?? []
   const kept = Text({
     dimColor: true,
@@ -331,7 +336,7 @@ async function chat(
   return Box({
     flexDirection: 'column-reverse',
     children: [
-      Box({ flexDirection: 'column', children: foot($, els, channel, seat, !!head) }),
+      Box({ flexDirection: 'column', children: foot($, els, channel, seat, said) }),
       Box({ flexDirection: 'column', overflowY: 'scroll', children: lines }),
       header($, els, channel, channels, seat.columns),
       // Drawn at the top, and last in the ring's order: its coming and going moves the ring off nothing else.

@@ -5,6 +5,7 @@ import type { CoreEngineInterface as Api, RenderSurface } from 'claude-code'
 import {
   CARD_AAD,
   channelName,
+  copiedSaid,
   decodeCode,
   drawnName,
   DEFAULT_RELAY,
@@ -510,7 +511,7 @@ export async function copyCode($: Api, channel: ChannelFile, surface?: RenderSur
   const code = codeOf(channel)
   if (!code) return `This computer holds no code for #${channel.name}: press New code.`
   return (await copy($, code, surface))
-    ? `The code for #${channel.name} is on your clipboard. ${CODE_WARNING}`
+    ? `${copiedSaid(channel.name)} ${CODE_WARNING}`
     : 'The clipboard did not take it: select the code in the panel.'
 }
 

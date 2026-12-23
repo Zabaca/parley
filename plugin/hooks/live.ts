@@ -4,6 +4,7 @@ import type { CoreEngineInterface as Api } from 'claude-code'
 import {
   CARD_AAD,
   channelName,
+  copiedSaid,
   DEFAULT_RELAY,
   frame,
   holdsCode,
@@ -499,6 +500,9 @@ async function notePresence($: Api, id: string, listed: unknown, change: unknown
   await updateChannel($, run.dir, id, c => {
     c.roster = now
   })
+  // The first to join takes the code off the head of the creator’s chat, and what Copy answered there with it.
+  const wasAlone = before?.every(m => m === channel.memberId)
+  if (wasAlone && joined.length && run.said.startsWith(copiedSaid(channel.name))) run.said = ''
   const dropped = new Set(left.filter(m => dropMember($, id, m)))
   const after = { ...channel, names }
   const shown = (m: string) => shownAs(after, m)

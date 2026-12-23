@@ -314,6 +314,9 @@ export function label(memberId: string, names: Readonly<Record<string, string>>)
   return told ? `@${drawnName(name)}` : `@${drawnName(name)} [${memberId.slice(0, 4)}]`
 }
 
+/** How Copy’s answer starts, by which the panel knows it from any other. */
+export const copiedSaid = (channel: string): string => `The code for #${channel} is on your clipboard.`
+
 /** A window over `rows` of a tree that has `total`, its first row `offset`, shows the last of them. */
 export const showsEnd = (w: { offset: number; bodyRows: number; contentRows: number }): boolean =>
   w.offset >= w.contentRows - w.bodyRows

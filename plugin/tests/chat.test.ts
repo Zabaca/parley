@@ -955,7 +955,7 @@ describe('the invite code of a channel nobody else is in yet', () => {
     await press(w, ui, `copy:${CHANNEL}`)
     expect(w.copied).toEqual([code, code])
     let text = await drawn(ui)
-    expect(text).toContain('The code for #ops is on your clipboard.')
+    expect(text).toContain('Copied.')
     expect(times(text, ALLOWS)).toBe(1)
 
     await press(w, await band($), 'strip-copy')
@@ -966,6 +966,37 @@ describe('the invite code of a channel nobody else is in yet', () => {
     text = await drawn(ui)
     expect(text).toContain('The code for #ops is on your clipboard.')
     expect(times(text, ALLOWS)).toBe(1)
+  })
+
+  test('has Copy answer beside its button, so no row is taken from the code', async ($, on) => {
+    const { w, ui, code } = await made($, on)
+    await press(w, ui, `copy:${CHANNEL}`)
+    const text = await drawn(ui)
+    expect(text).toContain(`${HOW}\n[Copy]\nCopied.\n${code}\n${ALLOWS}\n<Message #ops>`)
+    expect(text).not.toContain('on your clipboard')
+  })
+
+  test('takes Copy’s answer with it when somebody joins', async ($, on) => {
+    const { w, ui } = await made($, on)
+    await press(w, ui, `copy:${CHANNEL}`)
+    w.roster.set(BOB, 'bob')
+    await check(w)
+    await check(w)
+    const text = await drawn(ui)
+    expect(text).toContain('[bob0] joined')
+    expect(text).not.toContain('Copied.')
+    expect(text).not.toContain('on your clipboard')
+  })
+
+  test('leaves another answer where it is when somebody joins', async ($, on) => {
+    const { w, ui } = await made($, on)
+    await write(w, ui, '/clear')
+    w.roster.set(BOB, 'bob')
+    await check(w)
+    await check(w)
+    const text = await drawn(ui)
+    expect(text).toContain('[bob0] joined')
+    expect(text).toContain('Not sent: that looks like a command.')
   })
 
   test('is still said what it allows where a text holding a code is kept in the box', async ($, on) => {
