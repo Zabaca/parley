@@ -90,7 +90,7 @@ export function resolveOutput(
  *
  * Outputs were strings because every consumer of one (a worker secret, a
  * wrangler binding field, a `--var`) is a string. But an output is whatever
- * the emitting module's `outputsSchema` says it is, and one project's
+ * the emitting module's `outputsSchema` says it is, and varnick's
  * `client-account` emits `nameServers: string[]` annotated "Ticket 05 consumes
  * this": a value that could not cross an imports edge at all, so the consuming
  * instance re-derived it from the provider.
