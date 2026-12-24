@@ -60,7 +60,7 @@ export type PlanFn<TConfig, TOutputs> = (
  * The third verb: something an OPERATOR does to an instance, once, on purpose.
  *
  * `apply` converges and must be safe to re-run; `destroy` tears the instance
- * down. Buying a domain is neither. A `client-domain` module proves what the
+ * down. Buying a domain is neither. varnick's `client-domain` proves what the
  * absence costs: its `apply` does one GET, hard-halts and prints a command,
  * while the purchase (least-privilege ephemeral registrar token, a 15-minute
  * `expires_on` dead-man switch, a `finally` delete that shouts a curl command
